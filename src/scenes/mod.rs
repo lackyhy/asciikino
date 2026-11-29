@@ -9,6 +9,7 @@ use crate::engine::glyphs::GlyphMode;
 
 mod common;
 pub mod eye;
+pub mod field;
 pub mod merger;
 pub mod panelka;
 pub mod roof;
@@ -123,6 +124,13 @@ pub const CATALOG: &[SceneEntry] = &[
         about: "Закат над спальным районом: будка с граффити и тарелками, голуби, огни в окнах и кошка на парапете",
         preview: 18.0,
         make: || Box::new(panelka::Panelka),
+    },
+    SceneEntry {
+        id: "field",
+        title: "Звёздное поле",
+        about: "Ночное поле цветов под Млечным Путём: цветы качаются на ветру, небо меняется, сияние, светлячки",
+        preview: 14.0,
+        make: || Box::new(field::Field),
     },
 ];
 
