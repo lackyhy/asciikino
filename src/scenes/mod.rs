@@ -10,6 +10,7 @@ use crate::engine::glyphs::GlyphMode;
 mod common;
 pub mod eye;
 pub mod field;
+pub mod lamp;
 pub mod lilies;
 pub mod merger;
 pub mod panelka;
@@ -156,6 +157,13 @@ pub const CATALOG: &[SceneEntry] = &[
         about: "Светящиеся паучьи лилии ночью: цветы раскрываются, качаются, ветер срывает лепестки",
         preview: 8.0,
         make: || Box::new(lilies::Lilies),
+    },
+    SceneEntry {
+        id: "lamp",
+        title: "Фонарь",
+        about: "Фонарь ночью в морозном тумане: снег вспыхивает, пролетая через свет, ветки, провод и блик объектива",
+        preview: 18.0,
+        make: || Box::new(lamp::Lamp),
     },
 ];
 
