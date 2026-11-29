@@ -135,7 +135,7 @@ impl Scene for Lilies {
     }
 
     fn black_floor(&self) -> f32 {
-        0.1
+        0.15
     }
 
     fn jitter(&self) -> f32 {

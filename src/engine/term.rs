@@ -9,7 +9,7 @@
 use super::font;
 use super::frame::Frame;
 use super::glyphs::Glyphs;
-use super::math::{Rgb, clamp01, hash2};
+use super::math::{Rgb, clamp01, hash2, lerp};
 use crossterm::{cursor, execute, terminal};
 use std::io::{self, Write};
 
@@ -256,29 +256,38 @@ impl Composer {
                 (color, s.label.or(s.glyph))
             };
             // Порог темноты: всё, что темнее, остаётся пустым, как настоящая ночь.
+            // У таких сцен каждая клетка получает свой настоящий цвет фона, поэтому
+            // картинка сплошная на любой теме терминала, без «дыр» в его фон.
+            let dark = glyphs.floor > 0.0;
+            let raw = rgb8(color.clamp01());
             let luma = color.clamp01().luma();
-            if fixed.is_none() && luma < glyphs.floor {
-                backdrop.push(None);
+            if dark && fixed.is_none() && luma < glyphs.floor {
+                backdrop.push(Some(raw));
                 return (' ', BLACK);
             }
             let (mut level, rgb) = tone(color);
-            if glyphs.floor > 0.0 {
+            if dark {
                 // Плотность символов отсчитываем от порога: у самой границы редкие точки.
                 let lf = tone(Rgb::new(glyphs.floor, glyphs.floor, glyphs.floor)).0;
                 level = clamp01((level - lf) / (1.0 - lf));
             }
             // Подложка: тот же (уже подсвеченный) цвет, но темнее, чтобы буква читалась поверх.
-            // У символов-накладок (снежинки, провода, тычинки) подложка почти чёрная,
-            // иначе вокруг каждой снежинки получается серый квадрат.
-            let k = if fixed.is_some() {
-                0.1
-            } else if glyphs.floor > 0.0 {
-                // У порога темноты подложка гаснет вместе с буквами, без резкого края.
-                BACKDROP * level
+            let soft = rgb.map(|v| (v as f32 * BACKDROP) as u8);
+            let bg = if fixed.is_some() {
+                // Символы-накладки (снежинки, провода, тычинки): подложка тёмная,
+                // иначе вокруг каждой снежинки серый квадрат.
+                if dark {
+                    raw.map(|v| (v as f32 * 0.35) as u8)
+                } else {
+                    rgb.map(|v| (v as f32 * 0.1) as u8)
+                }
+            } else if dark {
+                // От настоящего цвета фона у порога к обычной подложке на ярких местах.
+                std::array::from_fn(|i| lerp(raw[i] as f32, soft[i] as f32, level) as u8)
             } else {
-                BACKDROP
+                soft
             };
-            backdrop.push(Some(rgb.map(|v| (v as f32 * k) as u8)));
+            backdrop.push(Some(bg));
             let ch = fixed.unwrap_or_else(|| {
                 let dither = (hash2(col as i32, row as i32) - 0.5) * calm;
                 glyphs.pick(level, dither, idx, tick)
