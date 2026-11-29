@@ -30,6 +30,10 @@ pub struct Shade {
     pub glyph: Option<char>,
     /// Надпись: символ, который виден в любом режиме, даже в HD (вывески, подписи).
     pub label: Option<char>,
+    /// Цвет символа `glyph` в буквенном режиме, если он должен отличаться от `color`.
+    /// Нужен тёмным силуэтам: в HD они темнее фона, а в буквах на чёрном фоне
+    /// их надо нарисовать видимой линией.
+    pub ink: Option<Rgb>,
 }
 
 impl Shade {
@@ -38,6 +42,7 @@ impl Shade {
             color,
             glyph: None,
             label: None,
+            ink: None,
         }
     }
 }

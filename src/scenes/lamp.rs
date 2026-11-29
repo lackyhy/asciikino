@@ -31,6 +31,8 @@ const POLE: Rgb = Rgb::hex(70, 72, 70);
 const BRANCH: Rgb = Rgb::hex(6, 7, 7);
 const FLARE: Rgb = Rgb::hex(60, 210, 120);
 const SNOW: Rgb = Rgb::hex(235, 240, 245);
+/// Цвет силуэтов в буквенном режиме: тусклый, но видимый на чёрном.
+const SILHOUETTE_INK: Rgb = Rgb::hex(70, 78, 74);
 
 /// Отрезок силуэта (ветки, столб, провод) с толщиной.
 #[derive(Clone, Copy)]
@@ -73,6 +75,10 @@ impl Scene for Lamp {
 
     fn source(&self) -> &'static str {
         include_str!("lamp.rs")
+    }
+
+    fn black_floor(&self) -> f32 {
+        0.17
     }
 
     fn jitter(&self) -> f32 {
@@ -236,12 +242,15 @@ fn shade(px: &Px, p: &Params) -> Shade {
     let below = (y - ly).max(0.0);
     let cone = (-((x - lx - below * 0.15).abs() / (0.08 + below * 0.55)).powi(2)).exp()
         * (-below / 0.9).exp();
-    let light = power * (0.9 * (-dl / 0.09).exp() + 0.5 * (-dl / 0.3).exp() + 0.25 * cone);
+    let light = power * (0.9 * (-dl / 0.09).exp() + 0.35 * (-dl / 0.25).exp() + 0.2 * cone);
 
     // Фон: ночь и туман, который светится там, куда достаёт свет.
     let mut c = NIGHT + FOG * (light * 0.55);
     // Ровный слабый туман, чтобы тёмные силуэты читались на фоне.
     c += FOG * (0.05 + 0.05 * fbm(x * 2.0 + p.t * 0.02, y * 3.0, 3));
+
+    // Силуэты (провод, ветки, столб) в буквенном режиме рисуются линиями.
+    let mut line: Option<(char, Rgb)> = None;
 
     // Провод: провисает от столба вправо.
     let [w0, w1] = p.wire;
@@ -251,6 +260,9 @@ fn shade(px: &Px, p: &Params) -> Shade {
         let k = 1.0 - sstep(px.cell_h * 0.3, px.cell_h * 0.6, (y - wy).abs());
         // Провод всегда темнее тумана, рядом со светом слегка поблёскивает.
         c = mix(c, BRANCH + LIGHT * (0.12 * clamp01(light)), k * 0.9);
+        if k > 0.5 {
+            line = Some(('_', SILHOUETTE_INK * (0.6 + light)));
+        }
     }
 
     // Ветки внизу слева: тёмные, сверху припорошены инеем.
@@ -262,6 +274,9 @@ fn shade(px: &Px, p: &Params) -> Shade {
             continue;
         }
         let k = stroke(x, y, s.a, s.b, w);
+        if k > 0.5 && k > ink {
+            line = Some((line_glyph(s.a, s.b), SILHOUETTE_INK * (0.7 + light)));
+        }
         ink = ink.max(k);
         // Верхний край ветки: здесь ветка есть, а чуть ниже по линии уже середина.
         let lower = stroke(x, y + w * 0.7, s.a, s.b, w);
@@ -273,7 +288,11 @@ fn shade(px: &Px, p: &Params) -> Shade {
     // Столб: металл, с одной стороны подсвечен фонарём.
     let mut pole: f32 = 0.0;
     for s in &p.pole {
-        pole = pole.max(stroke(x, y, s.a, s.b, s.w.max(px.cell_w * 0.6)));
+        let k = stroke(x, y, s.a, s.b, s.w.max(px.cell_w * 0.6));
+        if k > 0.5 && k > pole {
+            line = Some((line_glyph(s.a, s.b), POLE * (1.2 + light)));
+        }
+        pole = pole.max(k);
     }
     if pole > 0.0 {
         let rim = clamp01((x - (p.left + 0.1)) * 8.0 + 0.3) * (0.3 + light);
@@ -303,10 +322,24 @@ fn shade(px: &Px, p: &Params) -> Shade {
     let (flake, glyph) = snow(px, x, y, p);
     let lit = 0.035 + light * 2.4;
     c += SNOW * (flake * lit);
+    if shell < 0.0 {
+        // Плафон в буквах заливается плотными символами по яркости.
+        line = None;
+    }
+    // Снежинка всегда рисуется своим символом: в темноте тускло, в свете ярко.
+    if flake > 0.3 {
+        return Shade {
+            color: c,
+            glyph,
+            label: None,
+            ink: Some(SNOW * (0.25 + 0.75 * clamp01(flake * lit * 1.5))),
+        };
+    }
     Shade {
         color: c,
-        glyph: if flake * lit > 0.35 { glyph } else { None },
+        glyph: line.map(|l| l.0),
         label: None,
+        ink: line.map(|l| l.1),
     }
 }
 
@@ -344,6 +377,18 @@ fn snow(px: &Px, x: f32, y: f32, p: &Params) -> (f32, Option<char>) {
         }
     }
     best
+}
+
+/// Символ, который лучше всего рисует отрезок с таким наклоном (клетка вдвое выше ширины).
+fn line_glyph(a: (f32, f32), b: (f32, f32)) -> char {
+    use std::f32::consts::PI;
+    let (dx, dy) = (b.0 - a.0, (b.1 - a.1) * 0.5);
+    match dy.atan2(dx).rem_euclid(PI) {
+        k if !(PI / 8.0..PI * 7.0 / 8.0).contains(&k) => '-',
+        k if k < PI * 3.0 / 8.0 => '\\',
+        k if k < PI * 5.0 / 8.0 => '|',
+        _ => '/',
+    }
 }
 
 #[cfg(test)]

@@ -168,6 +168,7 @@ fn main() -> ExitCode {
     let mode = cli.glyphs.unwrap_or_else(|| scene.glyph_mode());
     let mut glyphs = Glyphs::new(mode, scene.source());
     glyphs.jitter = scene.jitter();
+    glyphs.floor = scene.black_floor();
     glyphs.backdrop = !cli.no_backdrop;
 
     let result = if let Some(secs) = cli.mp {

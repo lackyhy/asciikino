@@ -26,6 +26,8 @@ pub struct Glyphs {
     pub jitter: f32,
     /// Цветная подложка под символами: картинка читается даже в маленьком окне.
     pub backdrop: bool,
+    /// Порог темноты (яркость 0..1): клетки темнее остаются пустыми.
+    pub floor: f32,
 }
 
 impl Glyphs {
@@ -40,6 +42,7 @@ impl Glyphs {
             mode,
             jitter: 0.06,
             backdrop: true,
+            floor: 0.0,
         }
     }
 

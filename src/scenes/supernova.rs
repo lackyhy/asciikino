@@ -74,6 +74,10 @@ impl Scene for Supernova {
         GlyphMode::Source
     }
 
+    fn black_floor(&self) -> f32 {
+        0.03
+    }
+
     fn jitter(&self) -> f32 {
         0.3
     }

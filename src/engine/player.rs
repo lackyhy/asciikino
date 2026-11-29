@@ -93,6 +93,7 @@ pub fn play(scene: Box<dyn Scene>, glyphs: Glyphs, cfg: &Settings) -> io::Result
 /// (так его можно вызывать и из меню). Возвращается по `q` / `Esc`.
 pub fn run(mut scene: Box<dyn Scene>, mut glyphs: Glyphs, cfg: &Settings) -> io::Result<()> {
     glyphs.jitter = scene.jitter();
+    glyphs.floor = scene.black_floor();
     glyphs.backdrop = cfg.backdrop;
     let mut out = io::BufWriter::with_capacity(1 << 20, io::stdout().lock());
     let mut enc = Encoder::new();

@@ -134,6 +134,10 @@ impl Scene for Lilies {
         include_str!("lilies.rs")
     }
 
+    fn black_floor(&self) -> f32 {
+        0.1
+    }
+
     fn jitter(&self) -> f32 {
         0.15
     }
@@ -435,6 +439,7 @@ fn shade(px: &Px, p: &Params) -> Shade {
         color: c,
         glyph,
         label: None,
+        ink: None,
     }
 }
 

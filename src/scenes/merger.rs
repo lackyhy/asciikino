@@ -81,6 +81,10 @@ impl Scene for Merger {
         include_str!("merger.rs")
     }
 
+    fn black_floor(&self) -> f32 {
+        0.035
+    }
+
     fn jitter(&self) -> f32 {
         0.3
     }

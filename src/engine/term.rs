@@ -147,7 +147,7 @@ pub struct Composer {
     /// Сетка символов: для обычного режима и для «лупы» в обоих режимах.
     glyph_grid: Vec<(char, Rgb8)>,
     /// Цвет фона под каждым символом (если включена подложка).
-    backdrop: Vec<Rgb8>,
+    backdrop: Vec<Option<Rgb8>>,
 }
 
 impl Composer {
@@ -214,7 +214,11 @@ impl Composer {
                     Cell {
                         ch,
                         fg,
-                        bg: glyphs.backdrop.then(|| self.backdrop[i]),
+                        bg: if glyphs.backdrop {
+                            self.backdrop[i]
+                        } else {
+                            None
+                        },
                         bold: false,
                     }
                 }
@@ -237,14 +241,44 @@ impl Composer {
                 let top = frame.cells[(row * 2) * cols + col];
                 let bottom = frame.cells[(row * 2 + 1) * cols + col];
                 let fixed = top.label.or(bottom.label).or(top.glyph).or(bottom.glyph);
-                ((top.color + bottom.color) * 0.5, fixed)
+                let ink = top
+                    .ink
+                    .or(bottom.ink)
+                    .filter(|_| top.label.or(bottom.label).is_none());
+                (ink.unwrap_or((top.color + bottom.color) * 0.5), fixed)
             } else {
                 let s = frame.cells[idx];
-                (s.color, s.label.or(s.glyph))
+                // Силуэт со своим цветом для букв: рисуем его этим цветом.
+                let color = match (s.glyph, s.ink) {
+                    (Some(_), Some(ink)) if s.label.is_none() => ink,
+                    _ => s.color,
+                };
+                (color, s.label.or(s.glyph))
             };
-            let (level, rgb) = tone(color);
+            // Порог темноты: всё, что темнее, остаётся пустым, как настоящая ночь.
+            let luma = color.clamp01().luma();
+            if fixed.is_none() && luma < glyphs.floor {
+                backdrop.push(None);
+                return (' ', BLACK);
+            }
+            let (mut level, rgb) = tone(color);
+            if glyphs.floor > 0.0 {
+                // Плотность символов отсчитываем от порога: у самой границы редкие точки.
+                let lf = tone(Rgb::new(glyphs.floor, glyphs.floor, glyphs.floor)).0;
+                level = clamp01((level - lf) / (1.0 - lf));
+            }
             // Подложка: тот же (уже подсвеченный) цвет, но темнее, чтобы буква читалась поверх.
-            backdrop.push(rgb.map(|v| (v as f32 * BACKDROP) as u8));
+            // У символов-накладок (снежинки, провода, тычинки) подложка почти чёрная,
+            // иначе вокруг каждой снежинки получается серый квадрат.
+            let k = if fixed.is_some() {
+                0.1
+            } else if glyphs.floor > 0.0 {
+                // У порога темноты подложка гаснет вместе с буквами, без резкого края.
+                BACKDROP * level
+            } else {
+                BACKDROP
+            };
+            backdrop.push(Some(rgb.map(|v| (v as f32 * k) as u8)));
             let ch = fixed.unwrap_or_else(|| {
                 let dither = (hash2(col as i32, row as i32) - 0.5) * calm;
                 glyphs.pick(level, dither, idx, tick)

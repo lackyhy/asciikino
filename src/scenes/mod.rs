@@ -82,6 +82,11 @@ pub trait Scene: Send {
     fn glyph_mode(&self) -> GlyphMode {
         GlyphMode::Ramp
     }
+    /// Порог темноты для буквенного режима: всё, что темнее этой яркости (0..1),
+    /// рисуется пустыми клетками. Для ночных сцен, где фон должен быть чёрным.
+    fn black_floor(&self) -> f32 {
+        0.0
+    }
     /// Разброс символов (см. [`crate::engine::glyphs::Glyphs::jitter`]).
     fn jitter(&self) -> f32 {
         0.06

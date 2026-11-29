@@ -190,6 +190,7 @@ fn shade(px: &Px, p: &Params) -> Shade {
         color: c,
         glyph,
         label: None,
+        ink: None,
     }
 }
 

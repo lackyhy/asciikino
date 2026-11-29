@@ -353,6 +353,7 @@ impl Menu {
         let mode = self.glyph_override.unwrap_or_else(|| scene.glyph_mode());
         let mut g = Glyphs::new(mode, scene.source());
         g.jitter = scene.jitter();
+        g.floor = scene.black_floor();
         g.backdrop = self.cfg.backdrop;
         g
     }
