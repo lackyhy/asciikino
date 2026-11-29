@@ -17,6 +17,9 @@ pub struct Px {
     /// Размер одной клетки в этих единицах (удобно для толщины линий).
     pub cell_w: f32,
     pub cell_h: f32,
+    /// Высота одной текстовой строки терминала. В обычном режиме равна `cell_h`,
+    /// в HD-режиме вдвое больше (в строке два пикселя).
+    pub row_h: f32,
 }
 
 /// Результат шейдера для одной клетки.
@@ -42,29 +45,50 @@ impl From<Rgb> for Shade {
 /// Сколько символ выше, чем шире. Для большинства моноширинных шрифтов около 2.
 pub const CELL_RATIO: f32 = 2.0;
 
+/// Кадр. В обычном режиме одна клетка кадра = один символ терминала.
+/// В HD-режиме клеток по вертикали вдвое больше: каждая текстовая строка
+/// показывает два квадратных «пикселя» через символ `▀`.
 pub struct Frame {
     pub cols: usize,
     pub rows: usize,
+    pub hd: bool,
     pub cells: Vec<Shade>,
 }
 
 impl Frame {
-    pub fn new(cols: usize, rows: usize) -> Self {
+    pub fn new(cols: usize, rows: usize, hd: bool) -> Self {
         Self {
             cols,
             rows,
+            hd,
             cells: vec![Shade::default(); cols * rows],
         }
     }
 
-    pub fn resize(&mut self, cols: usize, rows: usize) {
-        if cols != self.cols || rows != self.rows {
-            *self = Frame::new(cols, rows);
+    /// Подогнать кадр под терминал `cols × text_rows` символов.
+    pub fn fit(&mut self, cols: usize, text_rows: usize, hd: bool) {
+        let rows = if hd { text_rows * 2 } else { text_rows };
+        if cols != self.cols || rows != self.rows || hd != self.hd {
+            *self = Frame::new(cols, rows, hd);
+        }
+    }
+
+    /// Сколько текстовых строк терминала занимает кадр.
+    pub fn text_rows(&self) -> usize {
+        if self.hd { self.rows / 2 } else { self.rows }
+    }
+
+    /// Во сколько раз клетка кадра выше, чем шире.
+    fn cell_ratio(&self) -> f32 {
+        if self.hd {
+            CELL_RATIO / 2.0
+        } else {
+            CELL_RATIO
         }
     }
 
     pub fn aspect(&self) -> f32 {
-        self.cols as f32 / (self.rows as f32 * CELL_RATIO)
+        self.cols as f32 / (self.rows as f32 * self.cell_ratio())
     }
 
     /// Закрасить весь кадр шейдером, строки считаются параллельно на всех ядрах.
@@ -79,6 +103,7 @@ impl Frame {
         let aspect = self.aspect();
         let cell_w = aspect / cols as f32;
         let cell_h = 1.0 / rows as f32;
+        let row_h = if self.hd { cell_h * 2.0 } else { cell_h };
         self.cells
             .par_chunks_mut(cols)
             .enumerate()
@@ -93,6 +118,7 @@ impl Frame {
                         y,
                         cell_w,
                         cell_h,
+                        row_h,
                     };
                     *cell = shader(&px);
                 }

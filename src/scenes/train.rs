@@ -190,10 +190,10 @@ impl Scene for NightTrain {
 
 fn shade(px: &Px, p: &Params) -> Shade {
     let (x, y) = (px.x, px.y);
-    // Рама в одну клетку при любом размере терминала: границы окна считаем в клетках.
+    // Рама в одну строку при любом размере терминала: границы окна считаем в клетках.
     let half_w = p.aspect * 0.5 - px.cell_w;
-    let half_h = 0.5 - px.cell_h;
-    let d = sd_round_box(x, y - WIN_CY, half_w, half_h, px.cell_h * WIN_R_CELLS);
+    let half_h = 0.5 - px.row_h;
+    let d = sd_round_box(x, y - WIN_CY, half_w, half_h, px.row_h * WIN_R_CELLS);
 
     // Стена вагона вокруг окна, тоже «из текста».
     if d > 0.0 {

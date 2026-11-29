@@ -21,6 +21,7 @@ use std::process::ExitCode;
                   ← →      перемотка на 2 секунды\n  \
                   + - 0    скорость быстрее / медленнее / обычная\n  \
                   ↑ ↓      темп (bpm)\n  \
+                  h        HD: пиксели ▀ ↔ буквы\n  \
                   g        глифы: лестница плотности ↔ исходный код сцены\n  \
                   s        показать / скрыть строку статуса\n  \
                   q Esc    выход"
@@ -52,6 +53,10 @@ struct Cli {
     /// Не показывать строку статуса
     #[arg(long)]
     no_status: bool,
+
+    /// HD: два цветных пикселя на символ (▀) вместо букв, деталей вдвое больше
+    #[arg(long)]
+    hd: bool,
 
     /// Напечатать один кадр (момент --at) размером COLSxROWS и выйти
     #[arg(long, value_name = "COLSxROWS")]
@@ -98,14 +103,14 @@ fn main() -> ExitCode {
     glyphs.jitter = scene.jitter();
 
     let result = if let Some(n) = cli.bench {
-        player::bench(scene, &glyphs, 216, 90, n.max(1));
+        player::bench(scene, &glyphs, (216, 90), n.max(1), cli.hd);
         Ok(())
     } else if let Some(size) = cli.snapshot.as_deref() {
         let Some((cols, rows)) = parse_size(size) else {
             eprintln!("Размер нужно указать как COLSxROWS, например 160x50");
             return ExitCode::FAILURE;
         };
-        player::snapshot(scene, &glyphs, cols, rows, cli.at, cli.bpm)
+        player::snapshot(scene, &glyphs, cols, rows, cli.at, cli.bpm, cli.hd)
     } else {
         player::play(
             scene,
@@ -116,6 +121,7 @@ fn main() -> ExitCode {
                 bpm: cli.bpm,
                 start: cli.at,
                 status: !cli.no_status,
+                hd: cli.hd,
             },
         )
     };

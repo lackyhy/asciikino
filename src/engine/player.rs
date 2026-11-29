@@ -15,6 +15,7 @@ pub struct Settings {
     pub bpm: Option<f32>,
     pub start: f32,
     pub status: bool,
+    pub hd: bool,
 }
 
 /// Сколько «шагов» в секунду течёт код в режиме `--glyphs source`.
@@ -45,12 +46,20 @@ fn status_line(
 ) -> String {
     let mut parts = vec![
         format!(" asciikino › {}", scene.title()),
-        format!("{}×{} символов", frame.cols, frame.rows),
-        format!(
-            "{} {}",
-            glyphs.count(),
-            plural(glyphs.count(), "глиф", "глифа", "глифов")
-        ),
+        if frame.hd {
+            format!("{}×{} пикселей", frame.cols, frame.rows)
+        } else {
+            format!("{}×{} символов", frame.cols, frame.rows)
+        },
+        if frame.hd {
+            "HD ▀".to_string()
+        } else {
+            format!(
+                "{} {}",
+                glyphs.count(),
+                plural(glyphs.count(), "глиф", "глифа", "глифов")
+            )
+        },
         format!("{:.0} bpm", ctx.bpm),
         format!("{fps:.0} fps"),
         format!("{} / {}", mmss(ctx.t), mmss(scene.duration())),
@@ -65,7 +74,7 @@ fn status_line(
     if paused {
         parts.push("⏸ пауза".into());
     }
-    parts.push("␣ пауза · ←→ перемотка · +/- скорость · g глифы · q выход".into());
+    parts.push("␣ пауза · ←→ перемотка · +/- скорость · h HD · g глифы · q выход".into());
     let line = parts.join("  │  ");
     line.chars().take(frame.cols.saturating_sub(1)).collect()
 }
@@ -76,7 +85,8 @@ pub fn play(mut scene: Box<dyn Scene>, mut glyphs: Glyphs, cfg: Settings) -> io:
     let _guard = TerminalGuard::enter()?;
     let mut out = io::BufWriter::with_capacity(1 << 20, io::stdout().lock());
     let mut enc = Encoder::new();
-    let mut frame = Frame::new(0, 0);
+    let mut frame = Frame::new(0, 0, cfg.hd);
+    let mut hd = cfg.hd;
 
     let duration = scene.duration();
     let mut bpm = cfg.bpm.unwrap_or_else(|| scene.bpm());
@@ -104,7 +114,7 @@ pub fn play(mut scene: Box<dyn Scene>, mut glyphs: Glyphs, cfg: Settings) -> io:
 
         let (cols, rows) = terminal::size()?;
         let rows = rows as usize - usize::from(show_status && rows > 1);
-        frame.resize(cols as usize, rows);
+        frame.fit(cols as usize, rows, hd);
 
         let ctx = Ctx { t, bpm };
         scene.render(&mut frame, &ctx);
@@ -140,6 +150,7 @@ pub fn play(mut scene: Box<dyn Scene>, mut glyphs: Glyphs, cfg: Settings) -> io:
                     KeyCode::Up => bpm = (bpm + 5.0).min(240.0),
                     KeyCode::Down => bpm = (bpm - 5.0).max(30.0),
                     KeyCode::Char('g') => glyphs.toggle(),
+                    KeyCode::Char('h') => hd = !hd,
                     KeyCode::Char('s') => show_status = !show_status,
                     _ => {}
                 },
@@ -159,8 +170,10 @@ pub fn snapshot(
     rows: usize,
     t: f32,
     bpm: Option<f32>,
+    hd: bool,
 ) -> io::Result<()> {
-    let mut frame = Frame::new(cols, rows);
+    let mut frame = Frame::new(0, 0, hd);
+    frame.fit(cols, rows, hd);
     let ctx = Ctx {
         t: t.rem_euclid(scene.duration()),
         bpm: bpm.unwrap_or_else(|| scene.bpm()),
@@ -182,8 +195,15 @@ pub fn snapshot(
 }
 
 /// Замер скорости: посчитать и закодировать `frames` кадров сцены без вывода.
-pub fn bench(mut scene: Box<dyn Scene>, glyphs: &Glyphs, cols: usize, rows: usize, frames: usize) {
-    let mut frame = Frame::new(cols, rows);
+pub fn bench(
+    mut scene: Box<dyn Scene>,
+    glyphs: &Glyphs,
+    (cols, rows): (usize, usize),
+    frames: usize,
+    hd: bool,
+) {
+    let mut frame = Frame::new(0, 0, hd);
+    frame.fit(cols, rows, hd);
     let mut enc = Encoder::new();
     let mut sink = io::sink();
     let bpm = scene.bpm();
@@ -198,10 +218,11 @@ pub fn bench(mut scene: Box<dyn Scene>, glyphs: &Glyphs, cols: usize, rows: usiz
     }
     let secs = start.elapsed().as_secs_f64();
     println!(
-        "{} кадров {}×{} за {:.2} с → {:.0} кадров/с ({:.2} мс на кадр)",
+        "{} кадров {}×{}{} за {:.2} с → {:.0} кадров/с ({:.2} мс на кадр)",
         frames,
         cols,
         rows,
+        if hd { " HD" } else { "" },
         secs,
         frames as f64 / secs,
         secs * 1000.0 / frames as f64
