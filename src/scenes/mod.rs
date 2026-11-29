@@ -74,6 +74,8 @@ pub struct SceneEntry {
     pub id: &'static str,
     pub title: &'static str,
     pub about: &'static str,
+    /// С какой секунды начинать превью в меню (самый зрелищный момент).
+    pub preview: f32,
     pub make: fn() -> Box<dyn Scene>,
 }
 
@@ -82,24 +84,28 @@ pub const CATALOG: &[SceneEntry] = &[
         id: "train",
         title: "Ночной поезд",
         about: "Вид из окна вагона: ночь, дождь, ЛЭП, встречный поезд на дропе и подъём над лесом",
+        preview: 8.4,
         make: || Box::new(train::NightTrain),
     },
     SceneEntry {
         id: "merger",
         title: "Слияние чёрных дыр",
         about: "Две дыры в 36 и 29 масс Солнца сходятся по спирали, вспышка, джет и гравитационные волны",
+        preview: 4.0,
         make: || Box::new(merger::Merger),
     },
     SceneEntry {
         id: "supernova",
         title: "Сверхновая",
         about: "Красный гигант раздувается, коллапсирует и взрывается; рисуется символами своего же кода",
+        preview: 5.0,
         make: || Box::new(supernova::Supernova),
     },
     SceneEntry {
         id: "eye",
         title: "Глаз",
         about: "Глаз просыпается и оглядывается, а потом камера ныряет в зрачок, где бьётся сердце",
+        preview: 2.0,
         make: || Box::new(eye::Eye),
     },
 ];

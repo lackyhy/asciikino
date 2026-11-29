@@ -5,7 +5,8 @@
 //!    1.5 – 10.5  спираль: дыры кружат друг вокруг друга и сближаются всё быстрее,
 //!                вокруг пары медленно вращается общий фиолетовый диск
 //!   10.5 – 11.9  от дыр остаются только огненные кольца, вращение бешеное
-//!   12.0         слияние: белая вспышка
+//!   12.0 – 14.5  слияние и большой взрыв: вспышка, ударная волна, огненная
+//!                оболочка, лучи и искры, камеру трясёт
 //!   12.0 – 19.0  одна большая дыра «звенит», бьёт джет, расходятся гравитационные волны
 //!   19.0 – 20.0  затемнение
 //!
@@ -53,6 +54,10 @@ struct Params {
     /// Угол поворота общего диска.
     circum_spin: f32,
     pulse: f32,
+    /// Секунд после слияния (отрицательно до него).
+    boom: f32,
+    /// Тряска камеры.
+    shake: (f32, f32),
 }
 
 pub struct Merger;
@@ -82,7 +87,7 @@ impl Scene for Merger {
         match ctx.t {
             t if t < 10.5 => "спираль · 36 + 29 масс Солнца",
             t if t < MERGE => "кольца",
-            t if t < MERGE + 1.0 => "слияние",
+            t if t < MERGE + 2.5 => "слияние · большой взрыв",
             _ => "джет и гравитационные волны · 62 массы Солнца",
         }
     }
@@ -117,7 +122,7 @@ impl Scene for Merger {
                 x: 0.0,
                 y: 0.5,
                 r: 0.115 * ring,
-                disk: sstep(0.2, 2.0, since),
+                disk: sstep(1.0, 3.0, since),
                 tilt: 0.24,
                 spin: t * 1.2,
             });
@@ -126,9 +131,16 @@ impl Scene for Merger {
             t,
             fade: sstep(0.0, 1.5, t) * (1.0 - sstep(19.0, 20.0, t)),
             holes,
-            flash: sstep(MERGE - 0.15, MERGE, t) * (-(t - MERGE).max(0.0) / 0.35).exp(),
+            // Белый экран держится четверть секунды и гаснет полторы.
+            flash: sstep(MERGE - 0.2, MERGE, t) * (-(t - MERGE - 0.25).max(0.0) / 0.45).exp(),
             after: sstep(MERGE, MERGE + 1.5, t),
             circum_spin: t * 0.12,
+            boom: t - MERGE,
+            shake: {
+                let k =
+                    0.035 * (-(t - MERGE).max(0.0) / 0.35).exp() * sstep(MERGE - 0.05, MERGE, t);
+                (k * (t * 71.0).sin(), k * 0.6 * (t * 53.0).cos())
+            },
             pulse: ctx.pulse(),
         };
         frame.shade(|px| shade(px, &p));
@@ -136,7 +148,7 @@ impl Scene for Merger {
 }
 
 fn shade(px: &Px, p: &Params) -> Shade {
-    let (x, y) = (px.x, px.y);
+    let (x, y) = (px.x + p.shake.0, px.y + p.shake.1);
     let mut c = SPACE + starfield(px, p.t, 0.02);
 
     c += circumbinary(x, y, p);
@@ -151,9 +163,59 @@ fn shade(px: &Px, p: &Params) -> Shade {
     if p.after > 0.0 {
         c += jet(x, y, p) * p.after;
     }
+    if (0.0..5.0).contains(&p.boom) {
+        c += explosion(x, y, p.boom);
+    }
 
     c = mix(c, Rgb::WHITE, clamp01(p.flash));
     Shade::color(c * p.fade)
+}
+
+/// Большой взрыв слияния: ударная волна, огненная оболочка, лучи и искры.
+/// `s`: секунд после слияния.
+fn explosion(x: f32, y: f32, s: f32) -> Rgb {
+    let (dx, dy) = (x, y - 0.5);
+    let r = (dx * dx + dy * dy).sqrt();
+    let ang = dy.atan2(dx);
+    let mut c = Rgb::BLACK;
+
+    // Ударная волна: тонкое бело-голубое кольцо, уносится за край экрана.
+    let shock_r = s * 1.15;
+    let shock = (-((r - shock_r).abs()) / (0.006 + 0.012 * s)).exp() * (-s / 1.6).exp();
+    c += Rgb::hex(200, 225, 255) * (shock * 1.8);
+
+    // Огненная оболочка: медленнее, с рваным краем, остывает от белого к красному.
+    let fire_r = 0.62 * (1.0 - (-s / 0.9).exp()) + 0.08 * s;
+    let ragged = fbm(ang.cos() * 3.0 + s * 0.4, ang.sin() * 3.0 - s * 0.3, 4);
+    let edge = fire_r * (0.8 + 0.35 * ragged);
+    let shell = sstep(edge * 0.55, edge * 0.95, r) * (1.0 - sstep(edge * 0.95, edge * 1.05, r));
+    let core = (1.0 - sstep(0.0, edge * 0.9, r)) * (-s / 0.6).exp();
+    let cool = clamp01(1.0 - s / 3.0);
+    c +=
+        heat(0.2 + 0.65 * cool * cool) * ((shell * (0.6 + 0.8 * ragged) + core * 1.4) * cool * 1.6);
+
+    // Лучи: острые радиальные полосы света в первые секунды.
+    let rays = (ang * 9.0 + (ang * 4.0).sin() * 1.5).sin().abs().powi(24)
+        + 0.6 * (ang * 23.0 + 1.3).sin().abs().powi(40);
+    c += Rgb::hex(255, 240, 210) * (rays * (-r / (0.25 + 0.5 * s)).exp() * (-s / 0.8).exp() * 1.4);
+
+    // Искры: в каждом из 240 секторов летит своя искра со своей скоростью.
+    const SECTORS: f32 = 240.0;
+    let sector = ((ang / std::f32::consts::TAU + 0.5) * SECTORS).floor();
+    let id = sector as i32;
+    let speed = 0.25 + 0.9 * hash1(id * 7 + 1);
+    let spark_r = speed * s;
+    let mid_ang = ((sector + 0.5) / SECTORS - 0.5) * std::f32::consts::TAU;
+    let lateral = (ang - mid_ang).abs() * r;
+    let along = (r - spark_r).abs();
+    let spark = (-along / 0.012).exp() * (-lateral / 0.004).exp();
+    let tail = if r < spark_r {
+        (-(spark_r - r) / (0.05 * speed)).exp() * (-lateral / 0.003).exp() * 0.4
+    } else {
+        0.0
+    };
+    c += heat(0.9 - 0.5 * clamp01(s / 2.5)) * ((spark + tail) * (-s / 1.8).exp() * 1.5);
+    c
 }
 
 /// Общий диск вокруг пары: наклонное кольцо с рваной текстурой, медленно вращается.

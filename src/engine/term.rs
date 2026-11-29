@@ -112,89 +112,93 @@ fn close(a: Rgb8, b: Rgb8) -> bool {
         .all(|(&x, y)| x.abs_diff(y) <= COLOR_TOLERANCE)
 }
 
-pub struct Encoder {
-    buf: Vec<u8>,
-    /// Сетка символов: для обычного режима и для «лупы» в обоих режимах.
-    cells: Vec<(char, Rgb8)>,
+/// Одна клетка терминала: символ, его цвет, цвет фона (`None`: фон терминала) и жирность.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cell {
+    pub ch: char,
+    pub fg: Rgb8,
+    pub bg: Option<Rgb8>,
+    pub bold: bool,
 }
 
-impl Encoder {
-    pub fn new() -> Self {
+impl Cell {
+    pub const BLANK: Cell = Cell {
+        ch: ' ',
+        fg: BLACK,
+        bg: None,
+        bold: false,
+    };
+
+    pub fn glyph(ch: char, fg: Rgb8) -> Self {
         Self {
-            buf: Vec::with_capacity(1 << 20),
-            cells: Vec::new(),
+            ch,
+            fg,
+            ..Self::BLANK
         }
     }
+}
 
-    /// Собрать кадр целиком в один буфер и отправить одной записью.
-    /// Цветовая escape-последовательность пишется только когда цвет заметно меняется.
-    ///
-    /// `zoom > 1` включает «лупу»: камера влетает в точку `center` (доли кадра),
-    /// и каждый символ рисуется крупной буквой.
-    pub fn draw(
+/// Превращает кадр сцены в клетки терминала: символы по яркости, HD-пиксели, «лупа».
+#[derive(Default)]
+pub struct Composer {
+    /// Сетка символов: для обычного режима и для «лупы» в обоих режимах.
+    glyph_grid: Vec<(char, Rgb8)>,
+}
+
+impl Composer {
+    /// Заполнить `out` клетками размером `frame.cols × frame.text_rows()`.
+    pub fn compose(
         &mut self,
-        out: &mut impl Write,
         frame: &Frame,
         glyphs: &Glyphs,
         tick: usize,
         (zoom, center): (f32, (f32, f32)),
-        status: Option<&str>,
-    ) -> io::Result<()> {
+        out: &mut Vec<Cell>,
+    ) {
         let zoomed = zoom > 1.5;
         let (cols, text_rows) = (frame.cols, frame.text_rows());
         if !frame.hd || zoomed {
-            self.build_cells(frame, glyphs, tick);
+            self.build_glyph_grid(frame, glyphs, tick);
         }
-
-        self.buf.clear();
-        // Synchronized output: терминал покажет кадр только целиком, без мерцания.
-        self.buf.extend_from_slice(b"\x1b[?2026h\x1b[H");
-        let mut pen = Pen::default();
-        for row in 0..text_rows {
-            if row > 0 {
-                self.buf.extend_from_slice(b"\r\n");
-            }
-            for col in 0..cols {
-                let u = col as f32 + 0.5;
-                if frame.hd {
-                    // Две половинки строки: верхний и нижний пиксель.
-                    let [top, bottom] = [0usize, 1].map(|half| {
-                        if zoomed {
-                            let v = row as f32 + 0.25 + 0.5 * half as f32;
-                            lens(&self.cells, (cols, text_rows), (u, v), zoom, center)
-                                .map_or(BLACK, |(_, rgb)| rgb)
-                        } else {
-                            hd_rgb(frame.cells[(row * 2 + half) * cols + col].color)
-                        }
-                    });
-                    pen.half_block(&mut self.buf, top, bottom);
-                } else {
-                    let (ch, rgb) = if zoomed {
-                        let v = row as f32 + 0.5;
-                        lens(&self.cells, (cols, text_rows), (u, v), zoom, center)
-                            .unwrap_or((' ', BLACK))
+        let grid = &self.glyph_grid;
+        out.clear();
+        out.extend((0..cols * text_rows).map(|i| {
+            let (col, row) = (i % cols, i / cols);
+            let u = col as f32 + 0.5;
+            if frame.hd {
+                // Две половинки строки: верхний и нижний пиксель.
+                let [top, bottom] = [0usize, 1].map(|half| {
+                    if zoomed {
+                        let v = row as f32 + 0.25 + 0.5 * half as f32;
+                        lens(grid, (cols, text_rows), (u, v), zoom, center)
+                            .map_or(BLACK, |(_, rgb)| rgb)
                     } else {
-                        self.cells[row * cols + col]
-                    };
-                    pen.glyph(&mut self.buf, ch, rgb);
+                        hd_rgb(frame.cells[(row * 2 + half) * cols + col].color)
+                    }
+                });
+                Cell {
+                    ch: '▀',
+                    fg: top,
+                    bg: Some(bottom),
+                    bold: false,
                 }
+            } else {
+                let (ch, rgb) = if zoomed {
+                    lens(grid, (cols, text_rows), (u, row as f32 + 0.5), zoom, center)
+                        .unwrap_or((' ', BLACK))
+                } else {
+                    grid[i]
+                };
+                Cell::glyph(ch, rgb)
             }
-        }
-        let b = &mut self.buf;
-        if let Some(text) = status {
-            b.extend_from_slice(b"\x1b[0m\r\n\x1b[38;2;120;116;150m\x1b[K");
-            b.extend_from_slice(text.as_bytes());
-        }
-        b.extend_from_slice(b"\x1b[0m\x1b[?2026l");
-        out.write_all(b)?;
-        out.flush()
+        }));
     }
 
     /// Сетка символов: каждой клетке (в HD: каждой паре пикселей) символ и цвет.
-    fn build_cells(&mut self, frame: &Frame, glyphs: &Glyphs, tick: usize) {
+    fn build_glyph_grid(&mut self, frame: &Frame, glyphs: &Glyphs, tick: usize) {
         let (cols, text_rows) = (frame.cols, frame.text_rows());
-        self.cells.clear();
-        self.cells.extend((0..cols * text_rows).map(|idx| {
+        self.glyph_grid.clear();
+        self.glyph_grid.extend((0..cols * text_rows).map(|idx| {
             let (col, row) = (idx % cols, idx / cols);
             let (color, fixed) = if frame.hd {
                 let top = frame.cells[(row * 2) * cols + col];
@@ -214,33 +218,101 @@ impl Encoder {
     }
 }
 
+/// Записать клетки `cols × rows` начиная с левого верхнего угла экрана.
+/// Escape-последовательности пишутся только когда цвет или стиль заметно меняются.
+pub fn emit(b: &mut Vec<u8>, cells: &[Cell], cols: usize, rows: usize) {
+    b.extend_from_slice(b"\x1b[H");
+    let mut pen = Pen::default();
+    for row in 0..rows {
+        if row > 0 {
+            b.extend_from_slice(b"\r\n");
+        }
+        for cell in &cells[row * cols..(row + 1) * cols] {
+            pen.cell(b, cell);
+        }
+    }
+    b.extend_from_slice(b"\x1b[0m");
+}
+
+/// Полноэкранный вывод кадра сцены со строкой статуса.
+pub struct Encoder {
+    buf: Vec<u8>,
+    composer: Composer,
+    cells: Vec<Cell>,
+}
+
+impl Encoder {
+    pub fn new() -> Self {
+        Self {
+            buf: Vec::with_capacity(1 << 20),
+            composer: Composer::default(),
+            cells: Vec::new(),
+        }
+    }
+
+    /// Собрать кадр целиком в один буфер и отправить одной записью.
+    ///
+    /// `zoom > 1` включает «лупу»: камера влетает в точку `center` (доли кадра),
+    /// и каждый символ рисуется крупной буквой.
+    pub fn draw(
+        &mut self,
+        out: &mut impl Write,
+        frame: &Frame,
+        glyphs: &Glyphs,
+        tick: usize,
+        zoom: (f32, (f32, f32)),
+        status: Option<&str>,
+    ) -> io::Result<()> {
+        self.composer
+            .compose(frame, glyphs, tick, zoom, &mut self.cells);
+        let b = &mut self.buf;
+        b.clear();
+        // Synchronized output: терминал покажет кадр только целиком, без мерцания.
+        b.extend_from_slice(b"\x1b[?2026h");
+        emit(b, &self.cells, frame.cols, frame.text_rows());
+        if let Some(text) = status {
+            b.extend_from_slice(b"\r\n\x1b[38;2;120;116;150m\x1b[K");
+            b.extend_from_slice(text.as_bytes());
+        }
+        b.extend_from_slice(b"\x1b[0m\x1b[?2026l");
+        out.write_all(b)?;
+        out.flush()
+    }
+}
+
 /// Помнит текущие цвета символа и фона, чтобы не повторять escape-последовательности.
 #[derive(Default)]
 struct Pen {
     fg: Option<Rgb8>,
-    bg: Option<Rgb8>,
+    /// Внешний `None`: состояние фона неизвестно; `Some(None)`: фон терминала.
+    bg: Option<Option<Rgb8>>,
+    bold: bool,
 }
 
 impl Pen {
-    fn glyph(&mut self, b: &mut Vec<u8>, ch: char, rgb: Rgb8) {
-        if ch != ' ' && !self.fg.is_some_and(|l| close(l, rgb)) {
-            push_color(b, b"38", rgb);
-            self.fg = Some(rgb);
+    fn cell(&mut self, b: &mut Vec<u8>, c: &Cell) {
+        if c.bold != self.bold {
+            b.extend_from_slice(if c.bold { b"\x1b[1m" } else { b"\x1b[22m" });
+            self.bold = c.bold;
+        }
+        let bg_same = match (self.bg, c.bg) {
+            (Some(Some(a)), Some(n)) => close(a, n),
+            (Some(None), None) => true,
+            _ => false,
+        };
+        if !bg_same {
+            match c.bg {
+                Some(n) => push_color(b, b"48", n),
+                None => b.extend_from_slice(b"\x1b[49m"),
+            }
+            self.bg = Some(c.bg);
+        }
+        if c.ch != ' ' && !self.fg.is_some_and(|l| close(l, c.fg)) {
+            push_color(b, b"38", c.fg);
+            self.fg = Some(c.fg);
         }
         let mut utf8 = [0u8; 4];
-        b.extend_from_slice(ch.encode_utf8(&mut utf8).as_bytes());
-    }
-
-    fn half_block(&mut self, b: &mut Vec<u8>, top: Rgb8, bottom: Rgb8) {
-        if !self.fg.is_some_and(|l| close(l, top)) {
-            push_color(b, b"38", top);
-            self.fg = Some(top);
-        }
-        if !self.bg.is_some_and(|l| close(l, bottom)) {
-            push_color(b, b"48", bottom);
-            self.bg = Some(bottom);
-        }
-        b.extend_from_slice("▀".as_bytes());
+        b.extend_from_slice(c.ch.encode_utf8(&mut utf8).as_bytes());
     }
 }
 

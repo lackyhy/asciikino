@@ -1,11 +1,13 @@
 //! asciikino: процедурное ASCII-кино в терминале.
 
 mod engine;
+mod menu;
 mod scenes;
 
 use clap::Parser;
 use engine::glyphs::{GlyphMode, Glyphs};
 use engine::player::{self, Settings};
+use std::io::IsTerminal;
 use std::process::ExitCode;
 
 #[derive(Parser, Debug)]
@@ -94,10 +96,27 @@ fn parse_size(s: &str) -> Option<(usize, usize)> {
 fn main() -> ExitCode {
     let cli = Cli::parse();
 
-    let Some(id) = cli.scene.as_deref().filter(|s| *s != "list") else {
+    let settings = Settings {
+        fps: cli.fps,
+        speed: cli.speed,
+        bpm: cli.bpm,
+        start: cli.at,
+        status: !cli.no_status,
+        hd: cli.hd,
+    };
+
+    let Some(id) = cli.scene.as_deref() else {
+        // Без аргументов: интерактивное меню, а если вывод не в терминал, просто список.
+        if std::io::stdout().is_terminal() {
+            return report(menu::Menu::new(settings, cli.glyphs).run());
+        }
         print_catalog();
         return ExitCode::SUCCESS;
     };
+    if id == "list" {
+        print_catalog();
+        return ExitCode::SUCCESS;
+    }
     let scene: Box<dyn scenes::Scene> = if id == "play" {
         let Some(path) = cli.input.as_deref() else {
             eprintln!("Укажи видеофайл: asciikino play <файл>");
@@ -135,20 +154,13 @@ fn main() -> ExitCode {
         };
         player::snapshot(scene, &glyphs, cols, rows, cli.at, cli.bpm, cli.hd)
     } else {
-        player::play(
-            scene,
-            glyphs,
-            Settings {
-                fps: cli.fps,
-                speed: cli.speed,
-                bpm: cli.bpm,
-                start: cli.at,
-                status: !cli.no_status,
-                hd: cli.hd,
-            },
-        )
+        player::play(scene, glyphs, &settings)
     };
 
+    report(result)
+}
+
+fn report(result: std::io::Result<()>) -> ExitCode {
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

@@ -9,6 +9,7 @@ use crossterm::terminal;
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
+#[derive(Clone)]
 pub struct Settings {
     pub fps: f32,
     pub speed: f32,
@@ -80,9 +81,15 @@ fn status_line(
 }
 
 /// Интерактивный показ сцены в терминале.
-pub fn play(mut scene: Box<dyn Scene>, mut glyphs: Glyphs, cfg: Settings) -> io::Result<()> {
-    glyphs.jitter = scene.jitter();
+pub fn play(scene: Box<dyn Scene>, glyphs: Glyphs, cfg: &Settings) -> io::Result<()> {
     let _guard = TerminalGuard::enter()?;
+    run(scene, glyphs, cfg)
+}
+
+/// Главный цикл показа. Терминал уже должен быть в полноэкранном режиме
+/// (так его можно вызывать и из меню). Возвращается по `q` / `Esc`.
+pub fn run(mut scene: Box<dyn Scene>, mut glyphs: Glyphs, cfg: &Settings) -> io::Result<()> {
+    glyphs.jitter = scene.jitter();
     let mut out = io::BufWriter::with_capacity(1 << 20, io::stdout().lock());
     let mut enc = Encoder::new();
     let mut frame = Frame::new(0, 0, cfg.hd);
