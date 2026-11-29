@@ -5,12 +5,14 @@
 //!    0.0 –  1.7  камера вылетает из гигантских букв
 //!    1.7 – 22.0  закат догорает: небо остывает от оранжевого к синему, проступают звёзды,
 //!                окна в городе загораются одно за другим
-//!   10.8 – 12.4  неоновая вывеска моргает и загорается
+//!   10.8 – 12.4  неоновая вывеска «ASCII» моргает и загорается
+//!   13.2 – 14.6  под ней так же загорается ник «Lcky»
 //!    7.0 – 25.0  по небу пролетает самолёт
 //!   17.0 – 22.5  порыв ветра: метель
 //!   28.3 – 30.0  камера влетает в буквы, цикл замыкается
 //!
-//! На всём копится снег: на парапете, перилах, капюшоне и кондиционере.
+//! На всём копится снег: на парапете, перилах, антенне и кондиционере.
+//! Под вывеской «ASCII» горит ник автора: «Lcky».
 //! Экранные координаты: `y` от 0 (верх) до 1 (низ), `x` от центра, единицы одинаковые по осям.
 
 use super::common::starfield;
@@ -33,12 +35,11 @@ const MOON: Rgb = Rgb::hex(236, 232, 214);
 const WARM_WINDOW: Rgb = Rgb::hex(255, 206, 130);
 const COOL_WINDOW: Rgb = Rgb::hex(170, 210, 255);
 const NEON: Rgb = Rgb::hex(255, 70, 170);
+const NEON_NICK: Rgb = Rgb::hex(80, 225, 255);
 const RED_LIGHT: Rgb = Rgb::hex(255, 40, 40);
 const SNOW: Rgb = Rgb::hex(226, 232, 246);
 const ROOF: Rgb = Rgb::hex(26, 26, 36);
 const SILHOUETTE: Rgb = Rgb::hex(12, 12, 20);
-const SCARF: Rgb = Rgb::hex(160, 40, 56);
-const RIM: Rgb = Rgb::hex(255, 170, 120);
 
 /// Слой города: чем дальше, тем ниже дома, светлее дымка и медленнее параллакс.
 struct Layer {
@@ -93,8 +94,9 @@ struct Params {
     dusk: f32,
     /// Доля горящих окон.
     lit: f32,
-    /// Яркость неона 0..1.
+    /// Яркость неона 0..1: «ASCII» и ник под ней.
     neon: f32,
+    neon_nick: f32,
     /// Ветер: горизонтальная скорость снега и сила порыва.
     wind: f32,
     gust: f32,
@@ -166,6 +168,11 @@ impl Scene for Roof {
             dusk: 1.0 - sstep(1.0, 22.0, t),
             lit: 0.12 + 0.68 * sstep(3.0, 20.0, t),
             neon: flicker,
+            neon_nick: if (13.2..14.6).contains(&t) {
+                f32::from(hash1((t * 17.0) as i32 + 99) > 0.4)
+            } else {
+                f32::from(t >= 14.6)
+            },
             wind: 0.04 + 0.32 * gust,
             gust,
             cam: -0.06 + 0.12 * (t / DURATION),
@@ -189,7 +196,8 @@ fn shade(px: &Px, p: &Params) -> Shade {
         }
     }
     // Небоскрёб и дом с вывеской стоят перед остальным городом.
-    c = landmarks(c, x + p.cam * 0.8, y, px, p);
+    let (lc, sign) = landmarks(c, x + p.cam * 0.8, y, px, p);
+    c = lc;
     // Световое загрязнение над городом.
     c += CITY_GLOW * (0.22 * (1.0 - p.dusk * 0.6) * (-(HORIZON + 0.08 - y).abs() / 0.09).exp());
 
@@ -200,6 +208,8 @@ fn shade(px: &Px, p: &Params) -> Shade {
     let mut s = Shade::color(c * (1.0 + 0.06 * p.pulse));
     if flake > 0.55 {
         s.glyph = glyph;
+    } else {
+        s.label = sign;
     }
     s
 }
@@ -297,7 +307,7 @@ fn building(x: f32, y: f32, l: &Layer, p: &Params) -> Option<Rgb> {
 }
 
 /// Небоскрёб со шпилем и красным огнём, и дом с неоновой вывеской «ASCII».
-fn landmarks(mut c: Rgb, x: f32, y: f32, px: &Px, p: &Params) -> Rgb {
+fn landmarks(mut c: Rgb, x: f32, y: f32, px: &Px, p: &Params) -> (Rgb, Option<char>) {
     // Небоскрёб справа.
     let (tx, top) = (0.3, 0.16);
     let half = 0.055 - 0.012 * (1.0 - sstep(top, top + 0.08, y));
@@ -325,27 +335,85 @@ fn landmarks(mut c: Rgb, x: f32, y: f32, px: &Px, p: &Params) -> Rgb {
     if (x - bx).abs() < 0.16 && y > btop {
         c = Rgb::hex(28, 26, 48);
     }
-    // Вывеска «ASCII»: буквы по растру шрифта, светятся и дают ореол.
-    let (sx, sy, cw, ch) = (bx - 0.13, btop + 0.035, 0.052, 0.104);
-    let text = "ASCII";
-    let (u, v) = ((x - sx) / cw, (y - sy) / ch);
-    let in_sign = u >= 0.0 && u < text.len() as f32 && (0.0..1.0).contains(&v);
-    let glow_d = ((x - (sx + cw * 2.5)).abs() - cw * 2.6)
-        .max(0.0)
-        .hypot((y - (sy + ch * 0.5)).abs() - ch * 0.5);
-    c += NEON * (p.neon * 0.35 * (-glow_d.max(0.0) / 0.035).exp() * (0.85 + 0.3 * p.pulse));
-    if in_sign {
-        let chr = text.as_bytes()[u as usize] as char;
-        let fx = (fract(u) * font::W as f32) as usize;
-        let fy = (v * font::H as f32) as usize;
-        if font::ink(chr, fx, fy) {
-            c = mix(Rgb::hex(60, 30, 50), NEON * (1.2 + 0.3 * p.pulse), p.neon);
-        }
-    }
-    c
+    // Вывески: «ASCII» розовым и ник автора «Lcky» голубым под ней.
+    let (sx, sy) = (bx - 0.13, btop + 0.035);
+    let (c, a) = neon_text(
+        c,
+        x,
+        y,
+        px,
+        "ASCII",
+        (sx, sy),
+        (0.052, 0.104),
+        NEON,
+        p.neon,
+        p.pulse,
+    );
+    let (c, b) = neon_text(
+        c,
+        x,
+        y,
+        px,
+        "Lcky",
+        (sx + 0.03, sy + 0.125),
+        (0.05, 0.1),
+        NEON_NICK,
+        p.neon_nick,
+        p.pulse,
+    );
+    (c, a.or(b))
 }
 
-/// Крыша, на которой мы стоим: парапет, перила, антенна, кондиционер и человек на краю.
+/// Неоновая надпись. В крупной сетке буквы рисуются по растру шрифта, а в мелкой
+/// (меньше 5 клеток на букву) пишутся настоящими символами, по одному на клетку,
+/// иначе текст расплывается в кляксы. Вокруг мягкий ореол.
+#[allow(clippy::too_many_arguments)]
+fn neon_text(
+    mut c: Rgb,
+    x: f32,
+    y: f32,
+    px: &Px,
+    text: &str,
+    (sx, sy): (f32, f32),
+    (cw, ch): (f32, f32),
+    color: Rgb,
+    on: f32,
+    pulse: f32,
+) -> (Rgb, Option<char>) {
+    let n = text.len() as f32;
+    let (u, v) = ((x - sx) / cw, (y - sy) / ch);
+    let glow_d = ((x - (sx + cw * n * 0.5)).abs() - cw * n * 0.52)
+        .max(0.0)
+        .hypot(((y - (sy + ch * 0.5)).abs() - ch * 0.5).max(0.0));
+    c += color * (on * 0.35 * (-glow_d / 0.035).exp() * (0.85 + 0.3 * pulse));
+    if !(u >= 0.0 && u < n && (0.0..1.0).contains(&v)) {
+        return (c, None);
+    }
+    let bright = mix(color * 0.22, color * (1.2 + 0.3 * pulse), on);
+    let chr = text.as_bytes()[u as usize] as char;
+    let literal = cw / px.cell_w < 5.0 || ch / px.row_h < 2.5;
+    if literal {
+        // Слово целиком, буквы подряд, по центру вывески.
+        let start = sx + cw * n * 0.5 - px.cell_w * n * 0.5;
+        let k = ((x - start) / px.cell_w).floor();
+        // Ровно одна текстовая строка: та, в которую попадает середина вывески.
+        if (y / px.row_h).floor() == ((sy + ch * 0.5) / px.row_h).floor() {
+            if (0.0..n).contains(&k) {
+                return (bright, Some(text.as_bytes()[k as usize] as char));
+            }
+            return (c, Some(' '));
+        }
+        return (c, None);
+    }
+    let fx = (fract(u) * font::W as f32) as usize;
+    let fy = (v * font::H as f32) as usize;
+    if font::ink(chr, fx, fy) {
+        c = bright;
+    }
+    (c, None)
+}
+
+/// Крыша, на которой мы стоим: парапет, перила, антенна и кондиционер.
 fn rooftop(mut c: Rgb, x: f32, y: f32, px: &Px, p: &Params) -> Rgb {
     let snow_h = 0.004 + 0.012 * p.snowpack;
     let snow_cap = |c: Rgb, y: f32, top: f32| -> Rgb {
@@ -414,38 +482,6 @@ fn rooftop(mut c: Rgb, x: f32, y: f32, px: &Px, p: &Params) -> Rgb {
     let d = ((x - mx).powi(2) + (y - 0.29).powi(2)).sqrt();
     c += RED_LIGHT * (beat * (1.3 * (-d / 0.005).exp() + 0.25 * (-d / 0.05).exp()));
 
-    person(c, x, y, p)
-}
-
-/// Человек сидит на парапете спиной к нам: капюшон, плечи, шарф на ветру.
-fn person(c: Rgb, x: f32, y: f32, p: &Params) -> Rgb {
-    let (cx, sit) = (-0.12, 0.79);
-    let torso = sd_round_box(x - cx, y - (sit - 0.075), 0.068, 0.085, 0.045);
-    let shoulders = sd_round_box(x - cx, y - (sit - 0.14), 0.06, 0.03, 0.03);
-    let head = ((x - cx).powi(2) + (y - (sit - 0.205)).powi(2)).sqrt() - 0.045;
-    let d = torso.min(shoulders).min(head);
-    let mut c = c;
-    if d < 0.0 {
-        c = SILHOUETTE;
-        // Контровой свет города по краю силуэта.
-        c += RIM * (0.55 * (-(-d) / 0.005).exp() * (1.0 - 0.4 * p.dusk));
-        // Снег на капюшоне и плечах.
-        let cap = 0.004 + 0.009 * p.snowpack;
-        let head_top = sit - 0.25;
-        let shoulder_top = sit - 0.17;
-        if (head < 0.0 && y < head_top + cap * 1.4) || (head >= 0.0 && y < shoulder_top + cap) {
-            c = SNOW * 0.8;
-        }
-    }
-    // Шарф: полоска треплется на ветру, сильнее в порыв.
-    let s = (x - (cx + 0.045)) / (0.13 + 0.05 * p.gust);
-    if (0.0..1.0).contains(&s) {
-        let wave = (p.t * (5.0 + 6.0 * p.gust) - s * 9.0).sin() * 0.018 * s * (1.0 + p.gust);
-        let mid = sit - 0.155 + wave - 0.02 * s;
-        if (y - mid).abs() < 0.011 * (1.0 - 0.5 * s) {
-            c = SCARF * (0.8 + 0.3 * (1.0 - s));
-        }
-    }
     c
 }
 

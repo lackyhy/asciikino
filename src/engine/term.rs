@@ -75,7 +75,7 @@ fn tone(color: Rgb) -> (f32, Rgb8) {
     // Редкий символ сам по себе выглядит темнее, поэтому цвет немного подтягиваем,
     // но не до конца: контраст между тенями и светом должен остаться.
     let m = c.max_channel().max(1e-4);
-    (level, rgb8(c * (1.0 / m.powf(0.25)).min(2.5)))
+    (level, rgb8(c * (1.0 / m.powf(0.18)).min(1.8)))
 }
 
 /// Камера с лупой: что видно в точке `(u, v)` экрана (в клетках сетки символов),
@@ -101,6 +101,9 @@ fn lens(
     let fy = ((vy - sr) * font::H as f32) as usize;
     font::ink(ch, fx, fy).then_some((ch, rgb))
 }
+
+/// Яркость подложки под символом относительно цвета клетки.
+const BACKDROP: f32 = 0.45;
 
 /// Насколько цвет может отличаться от уже включённого, чтобы не переключать его заново.
 const COLOR_TOLERANCE: u8 = 6;
@@ -143,6 +146,8 @@ impl Cell {
 pub struct Composer {
     /// Сетка символов: для обычного режима и для «лупы» в обоих режимах.
     glyph_grid: Vec<(char, Rgb8)>,
+    /// Цвет фона под каждым символом (если включена подложка).
+    backdrop: Vec<Rgb8>,
 }
 
 impl Composer {
@@ -165,6 +170,22 @@ impl Composer {
         out.extend((0..cols * text_rows).map(|i| {
             let (col, row) = (i % cols, i / cols);
             let u = col as f32 + 0.5;
+            if frame.hd && !zoomed {
+                // Надпись видна и в HD: символ поверх смеси двух пикселей.
+                let (a, b) = (
+                    frame.cells[(row * 2) * cols + col],
+                    frame.cells[(row * 2 + 1) * cols + col],
+                );
+                if let Some(ch) = a.label.or(b.label) {
+                    let color = if a.label.is_some() { a.color } else { b.color };
+                    return Cell {
+                        ch,
+                        fg: rgb8(color.clamp01()),
+                        bg: Some(hd_rgb((a.color + b.color) * 0.5 * 0.35)),
+                        bold: true,
+                    };
+                }
+            }
             if frame.hd {
                 // Две половинки строки: верхний и нижний пиксель.
                 let [top, bottom] = [0usize, 1].map(|half| {
@@ -183,13 +204,20 @@ impl Composer {
                     bold: false,
                 }
             } else {
-                let (ch, rgb) = if zoomed {
-                    lens(grid, (cols, text_rows), (u, row as f32 + 0.5), zoom, center)
-                        .unwrap_or((' ', BLACK))
+                if zoomed {
+                    let (ch, rgb) =
+                        lens(grid, (cols, text_rows), (u, row as f32 + 0.5), zoom, center)
+                            .unwrap_or((' ', BLACK));
+                    Cell::glyph(ch, rgb)
                 } else {
-                    grid[i]
-                };
-                Cell::glyph(ch, rgb)
+                    let (ch, fg) = grid[i];
+                    Cell {
+                        ch,
+                        fg,
+                        bg: glyphs.backdrop.then(|| self.backdrop[i]),
+                        bold: false,
+                    }
+                }
             }
         }));
     }
@@ -197,20 +225,28 @@ impl Composer {
     /// Сетка символов: каждой клетке (в HD: каждой паре пикселей) символ и цвет.
     fn build_glyph_grid(&mut self, frame: &Frame, glyphs: &Glyphs, tick: usize) {
         let (cols, text_rows) = (frame.cols, frame.text_rows());
+        // В мелкой сетке случайный разброс символов превращает картинку в шум,
+        // поэтому чем меньше строк, тем ровнее выбор символа.
+        let calm = (text_rows as f32 / 80.0).clamp(0.3, 1.0);
         self.glyph_grid.clear();
+        self.backdrop.clear();
+        let backdrop = &mut self.backdrop;
         self.glyph_grid.extend((0..cols * text_rows).map(|idx| {
             let (col, row) = (idx % cols, idx / cols);
             let (color, fixed) = if frame.hd {
                 let top = frame.cells[(row * 2) * cols + col];
                 let bottom = frame.cells[(row * 2 + 1) * cols + col];
-                ((top.color + bottom.color) * 0.5, top.glyph.or(bottom.glyph))
+                let fixed = top.label.or(bottom.label).or(top.glyph).or(bottom.glyph);
+                ((top.color + bottom.color) * 0.5, fixed)
             } else {
                 let s = frame.cells[idx];
-                (s.color, s.glyph)
+                (s.color, s.label.or(s.glyph))
             };
             let (level, rgb) = tone(color);
+            // Подложка: тот же (уже подсвеченный) цвет, но темнее, чтобы буква читалась поверх.
+            backdrop.push(rgb.map(|v| (v as f32 * BACKDROP) as u8));
             let ch = fixed.unwrap_or_else(|| {
-                let dither = hash2(col as i32, row as i32) - 0.5;
+                let dither = (hash2(col as i32, row as i32) - 0.5) * calm;
                 glyphs.pick(level, dither, idx, tick)
             });
             (ch, rgb)

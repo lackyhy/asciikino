@@ -10,6 +10,7 @@ use crate::engine::glyphs::GlyphMode;
 mod common;
 pub mod eye;
 pub mod merger;
+pub mod panelka;
 pub mod roof;
 pub mod supernova;
 pub mod train;
@@ -112,9 +113,16 @@ pub const CATALOG: &[SceneEntry] = &[
     SceneEntry {
         id: "roof",
         title: "Крыша",
-        about: "Вечер на крыше высотки: идёт снег, город зажигает окна, неон, самолёт и метель",
+        about: "Вечер на крыше высотки: идёт снег, город зажигает окна, неон «ASCII» и «Lcky», самолёт и метель",
         preview: 13.0,
         make: || Box::new(roof::Roof),
+    },
+    SceneEntry {
+        id: "panelka",
+        title: "Панелька",
+        about: "Закат над спальным районом: будка с граффити и тарелками, голуби, огни в окнах и кошка на парапете",
+        preview: 18.0,
+        make: || Box::new(panelka::Panelka),
     },
 ];
 

@@ -255,6 +255,7 @@ impl Menu {
         let mode = self.glyph_override.unwrap_or_else(|| scene.glyph_mode());
         let mut g = Glyphs::new(mode, scene.source());
         g.jitter = scene.jitter();
+        g.backdrop = self.cfg.backdrop;
         g
     }
 
@@ -608,6 +609,7 @@ mod tests {
                 start: 0.0,
                 status: true,
                 hd: false,
+                backdrop: true,
             },
             None,
         );

@@ -28,11 +28,17 @@ pub struct Shade {
     pub color: Rgb,
     /// Если задано, вместо символа по яркости рисуется этот (провода, дождь…).
     pub glyph: Option<char>,
+    /// Надпись: символ, который виден в любом режиме, даже в HD (вывески, подписи).
+    pub label: Option<char>,
 }
 
 impl Shade {
     pub fn color(color: Rgb) -> Self {
-        Self { color, glyph: None }
+        Self {
+            color,
+            glyph: None,
+            label: None,
+        }
     }
 }
 

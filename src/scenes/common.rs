@@ -60,3 +60,12 @@ pub fn hue(h: f32) -> Rgb {
         c(2.0 - (h - 4.0).abs()),
     )
 }
+
+/// Штрих от `a` до `b` толщиной `w`: 1 на линии, 0 вдали.
+pub fn stroke(x: f32, y: f32, a: (f32, f32), b: (f32, f32), w: f32) -> f32 {
+    let (bx, by) = (b.0 - a.0, b.1 - a.1);
+    let (px, py) = (x - a.0, y - a.1);
+    let h = clamp01((px * bx + py * by) / (bx * bx + by * by + 1e-9));
+    let d = ((px - bx * h).powi(2) + (py - by * h).powi(2)).sqrt();
+    1.0 - sstep(w * 0.6, w, d)
+}

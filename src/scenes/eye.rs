@@ -12,7 +12,7 @@
 //!
 //! Экранные координаты: `y` от 0 (верх) до 1 (низ), `x` от центра, единицы одинаковые по осям.
 
-use super::common::{rotate, sparkle};
+use super::common::{rotate, sparkle, stroke};
 use super::{Ctx, Scene};
 use crate::engine::frame::{Frame, Px, Shade};
 use crate::engine::math::*;
@@ -324,15 +324,6 @@ fn lashes(c: Rgb, x: f32, y: f32, strokes: &[Stroke]) -> Rgb {
         ink = ink.max(s.ink * stroke(x, y, s.a, s.b, s.w));
     }
     mix(c, LASH, ink)
-}
-
-/// Штрих от `a` до `b` толщиной `w`: 1 на линии, 0 вдали.
-fn stroke(x: f32, y: f32, a: (f32, f32), b: (f32, f32), w: f32) -> f32 {
-    let (bx, by) = (b.0 - a.0, b.1 - a.1);
-    let (px, py) = (x - a.0, y - a.1);
-    let h = clamp01((px * bx + py * by) / (bx * bx + by * by + 1e-9));
-    let d = ((px - bx * h).powi(2) + (py - by * h).powi(2)).sqrt();
-    1.0 - sstep(w * 0.6, w, d)
 }
 
 /// Космос внутри зрачка. Координаты: экранные единицы финального кадра (центр = 0).

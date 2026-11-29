@@ -24,6 +24,7 @@ use std::process::ExitCode;
                   + - 0    скорость быстрее / медленнее / обычная\n  \
                   ↑ ↓      темп (bpm)\n  \
                   h        HD: пиксели ▀ ↔ буквы\n  \
+                  b        цветная подложка под буквами вкл/выкл\n  \
                   g        глифы: лестница плотности ↔ исходный код сцены\n  \
                   s        показать / скрыть строку статуса\n  \
                   q Esc    выход"
@@ -62,6 +63,10 @@ struct Cli {
     /// HD: два цветных пикселя на символ (▀) вместо букв, деталей вдвое больше
     #[arg(long)]
     hd: bool,
+
+    /// Буквы на чёрном фоне, без цветной подложки (как в оригинальных роликах)
+    #[arg(long)]
+    no_backdrop: bool,
 
     /// Напечатать один кадр (момент --at) размером COLSxROWS и выйти
     #[arg(long, value_name = "COLSxROWS")]
@@ -103,6 +108,7 @@ fn main() -> ExitCode {
         start: cli.at,
         status: !cli.no_status,
         hd: cli.hd,
+        backdrop: !cli.no_backdrop,
     };
 
     let Some(id) = cli.scene.as_deref() else {
@@ -143,6 +149,7 @@ fn main() -> ExitCode {
     let mode = cli.glyphs.unwrap_or_else(|| scene.glyph_mode());
     let mut glyphs = Glyphs::new(mode, scene.source());
     glyphs.jitter = scene.jitter();
+    glyphs.backdrop = !cli.no_backdrop;
 
     let result = if let Some(n) = cli.bench {
         player::bench(scene, &glyphs, (216, 90), n.max(1), cli.hd);

@@ -17,6 +17,7 @@ pub struct Settings {
     pub start: f32,
     pub status: bool,
     pub hd: bool,
+    pub backdrop: bool,
 }
 
 /// Сколько «шагов» в секунду течёт код в режиме `--glyphs source`.
@@ -75,7 +76,7 @@ fn status_line(
     if paused {
         parts.push("⏸ пауза".into());
     }
-    parts.push("␣ пауза · ←→ перемотка · +/- скорость · h HD · g глифы · q выход".into());
+    parts.push("␣ пауза · ←→ перемотка · +/- скорость · h HD · b фон · g глифы · q выход".into());
     let line = parts.join("  │  ");
     line.chars().take(frame.cols.saturating_sub(1)).collect()
 }
@@ -90,6 +91,7 @@ pub fn play(scene: Box<dyn Scene>, glyphs: Glyphs, cfg: &Settings) -> io::Result
 /// (так его можно вызывать и из меню). Возвращается по `q` / `Esc`.
 pub fn run(mut scene: Box<dyn Scene>, mut glyphs: Glyphs, cfg: &Settings) -> io::Result<()> {
     glyphs.jitter = scene.jitter();
+    glyphs.backdrop = cfg.backdrop;
     let mut out = io::BufWriter::with_capacity(1 << 20, io::stdout().lock());
     let mut enc = Encoder::new();
     let mut frame = Frame::new(0, 0, cfg.hd);
@@ -158,6 +160,7 @@ pub fn run(mut scene: Box<dyn Scene>, mut glyphs: Glyphs, cfg: &Settings) -> io:
                     KeyCode::Down => bpm = (bpm - 5.0).max(30.0),
                     KeyCode::Char('g') => glyphs.toggle(),
                     KeyCode::Char('h') => hd = !hd,
+                    KeyCode::Char('b') => glyphs.backdrop = !glyphs.backdrop,
                     KeyCode::Char('s') => show_status = !show_status,
                     _ => {}
                 },
