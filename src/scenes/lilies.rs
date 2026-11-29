@@ -8,6 +8,9 @@
 //!   11.5 – 15.5  порыв ветра: лепестков больше, они летят наискосок
 //!   22.3 – 24.0  камера влетает в буквы, цикл замыкается
 //!
+//! С флагом `-r` сцена бесконечная: цветы всегда раскрыты, качаются и роняют
+//! лепестки без начала и конца, порывы ветра приходят сами.
+//!
 //! Каждая лилия: кольцо узких лепестков, закрученных назад, и длинные тычинки
 //! с точкой на конце. Геометрия считается раз в кадр как набор отрезков,
 //! а каждая клетка проверяет только отрезки цветков, в рамку которых попадает.
@@ -16,7 +19,7 @@
 use super::{Ctx, Scene};
 use crate::engine::frame::{Frame, Px, Shade};
 use crate::engine::math::*;
-use std::f32::consts::PI;
+use std::f32::consts::{PI, TAU};
 
 const DURATION: f32 = 24.0;
 
@@ -146,6 +149,9 @@ impl Scene for Lilies {
     }
 
     fn caption(&self, ctx: &Ctx) -> &'static str {
+        if ctx.endless {
+            return "бесконечно";
+        }
         match ctx.t {
             t if t < 1.7 => "из букв",
             t if t < 6.0 => "цветение",
@@ -157,10 +163,21 @@ impl Scene for Lilies {
     }
 
     fn render(&mut self, frame: &mut Frame, ctx: &Ctx) {
-        let t = ctx.t;
+        // Движение идёт по непрерывным часам: в бесконечном режиме они не сбрасываются,
+        // и на стыке кругов ничего не дёргается.
+        let t = ctx.clock;
         let half = frame.aspect() * 0.5;
-        let bloom = 0.35 + 0.65 * sstep(1.5, 6.0, t);
-        let gust = sstep(11.5, 12.8, t) * (1.0 - sstep(14.0, 15.5, t));
+        let (bloom, gust) = if ctx.endless {
+            // Без начала и конца: цветы всегда раскрыты, порывы ветра приходят сами,
+            // примерно раз в 23 секунды и разной силы.
+            let wave = (t * TAU / 23.0).sin() * 0.7 + (t * TAU / 9.7).sin() * 0.3;
+            (1.0, sstep(0.55, 0.95, wave))
+        } else {
+            (
+                0.35 + 0.65 * sstep(1.5, 6.0, t),
+                sstep(11.5, 12.8, t) * (1.0 - sstep(14.0, 15.5, t)),
+            )
+        };
         let lilies = LILIES
             .iter()
             .enumerate()
@@ -452,7 +469,7 @@ mod tests {
             let mut f = Frame::new(cols, rows, false);
             for i in 0..48 {
                 let t = i as f32 * DURATION / 48.0;
-                s.render(&mut f, &Ctx { t, bpm: 64.0 });
+                s.render(&mut f, &Ctx::at(t, 64.0));
                 assert!(f.cells.iter().all(|c| c.color.r.is_finite()));
             }
         }

@@ -528,7 +528,7 @@ mod tests {
         let mut f = Frame::new(60, 24, false);
         for i in 0..60 {
             let t = i as f32 * DURATION / 60.0;
-            s.render(&mut f, &Ctx { t, bpm: 70.0 });
+            s.render(&mut f, &Ctx::at(t, 70.0));
             assert!(f.cells.iter().all(|c| c.color.r.is_finite()));
         }
     }

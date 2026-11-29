@@ -64,6 +64,11 @@ struct Cli {
     #[arg(long)]
     hd: bool,
 
+    /// Бесконечно: без интро и финала через буквы, сцена просто живёт без начала и конца.
+    /// Можно писать -r, -rf, --rf или --endless.
+    #[arg(short = 'r', long = "endless", visible_alias = "rf", short_alias = 'f', action = clap::ArgAction::Count)]
+    endless: u8,
+
     /// Буквы на чёрном фоне, без цветной подложки (как в оригинальных роликах)
     #[arg(long)]
     no_backdrop: bool,
@@ -109,6 +114,7 @@ fn main() -> ExitCode {
         status: !cli.no_status,
         hd: cli.hd,
         backdrop: !cli.no_backdrop,
+        endless: cli.endless > 0,
     };
 
     let Some(id) = cli.scene.as_deref() else {
@@ -159,7 +165,15 @@ fn main() -> ExitCode {
             eprintln!("Размер нужно указать как COLSxROWS, например 160x50");
             return ExitCode::FAILURE;
         };
-        player::snapshot(scene, &glyphs, cols, rows, cli.at, cli.bpm, cli.hd)
+        player::snapshot(
+            scene,
+            &glyphs,
+            (cols, rows),
+            cli.at,
+            cli.bpm,
+            cli.hd,
+            cli.endless > 0,
+        )
     } else {
         player::play(scene, glyphs, &settings)
     };

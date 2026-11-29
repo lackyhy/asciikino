@@ -3,7 +3,7 @@
 use super::frame::Frame;
 use super::glyphs::Glyphs;
 use super::term::{Encoder, TerminalGuard};
-use crate::scenes::{Ctx, Scene};
+use crate::scenes::{self, Ctx, Scene};
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use crossterm::terminal;
 use std::io::{self, Write};
@@ -18,6 +18,8 @@ pub struct Settings {
     pub status: bool,
     pub hd: bool,
     pub backdrop: bool,
+    /// Бесконечный режим: без интро и финала, только непрерывное движение.
+    pub endless: bool,
 }
 
 /// Сколько «шагов» в секунду течёт код в режиме `--glyphs source`.
@@ -100,6 +102,8 @@ pub fn run(mut scene: Box<dyn Scene>, mut glyphs: Glyphs, cfg: &Settings) -> io:
     let duration = scene.duration();
     let mut bpm = cfg.bpm.unwrap_or_else(|| scene.bpm());
     let mut t = cfg.start.rem_euclid(duration);
+    // Непрерывные часы для бесконечного режима: не сбрасываются на новом круге.
+    let mut clock = cfg.start;
     let mut speed = cfg.speed;
     let mut paused = false;
     let mut show_status = cfg.status;
@@ -119,18 +123,24 @@ pub fn run(mut scene: Box<dyn Scene>, mut glyphs: Glyphs, cfg: &Settings) -> io:
         }
         if !paused {
             t = (t + dt * speed).rem_euclid(duration);
+            clock += dt * speed;
         }
 
         let (cols, rows) = terminal::size()?;
         let rows = rows as usize - usize::from(show_status && rows > 1);
         frame.fit(cols as usize, rows, hd);
 
-        let ctx = Ctx { t, bpm };
+        let ctx = Ctx {
+            t,
+            bpm,
+            clock: if cfg.endless { clock } else { t },
+            endless: cfg.endless,
+        };
         scene.render(&mut frame, &ctx);
         let status = show_status
             .then(|| status_line(scene.as_ref(), &frame, &glyphs, &ctx, fps, speed, paused));
-        let tick = (t * SOURCE_FLOW) as usize;
-        let zoom = (scene.zoom(&ctx), scene.zoom_center(&ctx));
+        let tick = (ctx.clock * SOURCE_FLOW) as usize;
+        let zoom = scenes::camera(scene.as_ref(), &ctx);
         enc.draw(&mut out, &frame, &glyphs, tick, zoom, status.as_deref())?;
 
         // Ждём до следующего кадра, заодно слушая клавиатуру.
@@ -151,8 +161,14 @@ pub fn run(mut scene: Box<dyn Scene>, mut glyphs: Glyphs, cfg: &Settings) -> io:
                         return Ok(());
                     }
                     KeyCode::Char(' ') => paused = !paused,
-                    KeyCode::Left => t = (t - 2.0).rem_euclid(duration),
-                    KeyCode::Right => t = (t + 2.0).rem_euclid(duration),
+                    KeyCode::Left => {
+                        t = (t - 2.0).rem_euclid(duration);
+                        clock -= 2.0;
+                    }
+                    KeyCode::Right => {
+                        t = (t + 2.0).rem_euclid(duration);
+                        clock += 2.0;
+                    }
                     KeyCode::Char('+') | KeyCode::Char('=') => speed = (speed * 1.25).min(8.0),
                     KeyCode::Char('-') => speed = (speed / 1.25).max(0.125),
                     KeyCode::Char('0') => speed = 1.0,
@@ -176,22 +192,24 @@ pub fn run(mut scene: Box<dyn Scene>, mut glyphs: Glyphs, cfg: &Settings) -> io:
 pub fn snapshot(
     mut scene: Box<dyn Scene>,
     glyphs: &Glyphs,
-    cols: usize,
-    rows: usize,
+    (cols, rows): (usize, usize),
     t: f32,
     bpm: Option<f32>,
     hd: bool,
+    endless: bool,
 ) -> io::Result<()> {
     let mut frame = Frame::new(0, 0, hd);
     frame.fit(cols, rows, hd);
+    let bpm = bpm.unwrap_or_else(|| scene.bpm());
     let ctx = Ctx {
-        t: t.rem_euclid(scene.duration()),
-        bpm: bpm.unwrap_or_else(|| scene.bpm()),
+        endless,
+        clock: t,
+        ..Ctx::at(t.rem_euclid(scene.duration()), bpm)
     };
     scene.render(&mut frame, &ctx);
     let mut out = io::stdout().lock();
     let mut enc = Encoder::new();
-    let zoom = (scene.zoom(&ctx), scene.zoom_center(&ctx));
+    let zoom = scenes::camera(scene.as_ref(), &ctx);
     enc.draw(
         &mut out,
         &frame,
@@ -221,9 +239,9 @@ pub fn bench(
     let start = Instant::now();
     for i in 0..frames {
         let t = (i as f32 / 60.0).rem_euclid(duration);
-        let ctx = Ctx { t, bpm };
+        let ctx = Ctx::at(t, bpm);
         scene.render(&mut frame, &ctx);
-        let zoom = (scene.zoom(&ctx), scene.zoom_center(&ctx));
+        let zoom = scenes::camera(scene.as_ref(), &ctx);
         enc.draw(&mut sink, &frame, glyphs, i, zoom, None).ok();
     }
     let secs = start.elapsed().as_secs_f64();

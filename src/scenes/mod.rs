@@ -21,13 +21,30 @@ pub mod video;
 /// Всё, что сцена знает о текущем моменте.
 #[derive(Clone, Copy, Debug)]
 pub struct Ctx {
-    /// Время внутри сцены в секундах, `0..duration`.
+    /// Время внутри сцены в секундах, `0..duration`: по нему идёт сюжет.
     pub t: f32,
     /// Темп в ударах в минуту.
     pub bpm: f32,
+    /// Непрерывные часы: не сбрасываются на новом круге. По ним сцены, которые
+    /// умеют играть бесконечно, считают движение (ветер, качание, падение),
+    /// чтобы на стыке круга ничего не дёргалось. В обычном режиме равны `t`.
+    pub clock: f32,
+    /// Бесконечный режим (`-r`): без интро и финала через буквы, без сюжета,
+    /// только непрерывное движение.
+    pub endless: bool,
 }
 
 impl Ctx {
+    /// Обычный момент сцены.
+    pub fn at(t: f32, bpm: f32) -> Self {
+        Self {
+            t,
+            bpm,
+            clock: t,
+            endless: false,
+        }
+    }
+
     /// Длительность одного удара в секундах.
     pub fn beat(&self) -> f32 {
         60.0 / self.bpm
@@ -35,7 +52,7 @@ impl Ctx {
 
     /// Импульс в такт: 1 в момент удара, экспоненциально гаснет до следующего.
     pub fn pulse(&self) -> f32 {
-        (-(self.t % self.beat()) / 0.16).exp()
+        (-(self.clock.rem_euclid(self.beat())) / 0.16).exp()
     }
 }
 
@@ -141,6 +158,15 @@ pub const CATALOG: &[SceneEntry] = &[
         make: || Box::new(lilies::Lilies),
     },
 ];
+
+/// Камера сцены: зум в буквы и куда он летит. В бесконечном режиме зума нет.
+pub fn camera(scene: &dyn Scene, ctx: &Ctx) -> (f32, (f32, f32)) {
+    if ctx.endless {
+        (1.0, (0.5, 0.5))
+    } else {
+        (scene.zoom(ctx), scene.zoom_center(ctx))
+    }
+}
 
 pub fn find(id: &str) -> Option<&'static SceneEntry> {
     CATALOG.iter().find(|s| s.id == id)

@@ -308,11 +308,11 @@ mod tests {
     fn holes_inspiral_then_merge() {
         let mut s = Merger;
         let mut f = Frame::new(40, 20, false);
-        s.render(&mut f, &Ctx { t: 5.0, bpm: 96.0 });
-        s.render(&mut f, &Ctx { t: 15.0, bpm: 96.0 });
+        s.render(&mut f, &Ctx::at(5.0, 96.0));
+        s.render(&mut f, &Ctx::at(15.0, 96.0));
         // Сцена не должна давать NaN ни в один момент.
         for t in [0.0, 3.0, 11.0, 11.99, 12.0, 12.01, 19.9] {
-            s.render(&mut f, &Ctx { t, bpm: 96.0 });
+            s.render(&mut f, &Ctx::at(t, 96.0));
             assert!(f.cells.iter().all(|c| c.color.r.is_finite()));
         }
     }

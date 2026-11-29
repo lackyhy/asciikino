@@ -518,7 +518,11 @@ impl Menu {
         // Список слева.
         let list_w = if cols >= 90 { 26 } else { 22 };
         // Если пунктов много, а окно низкое, идём через строку не всегда, а по одной.
-        let gap = if y + 1 + self.items.len() * 2 <= footer { 2 } else { 1 };
+        let gap = if y + 1 + self.items.len() * 2 <= footer {
+            2
+        } else {
+            1
+        };
         for (i, item) in self.items.iter().enumerate() {
             let iy = y + 1 + i * gap;
             if iy >= footer {
@@ -592,11 +596,12 @@ impl Menu {
                 self.frame.fit(w, h, self.hd);
                 let duration = p.scene.duration();
                 let ctx = Ctx {
-                    t: (p.start + self.t).rem_euclid(duration),
-                    bpm: p.scene.bpm(),
+                    clock: p.start + self.t,
+                    endless: self.cfg.endless,
+                    ..Ctx::at((p.start + self.t).rem_euclid(duration), p.scene.bpm())
                 };
                 p.scene.render(&mut self.frame, &ctx);
-                let zoom = (p.scene.zoom(&ctx), p.scene.zoom_center(&ctx));
+                let zoom = scenes::camera(p.scene.as_ref(), &ctx);
                 let tick = (ctx.t * 30.0) as usize;
                 self.composer
                     .compose(&self.frame, &p.glyphs, tick, zoom, &mut self.cells);
@@ -721,6 +726,7 @@ mod tests {
                 status: true,
                 hd: false,
                 backdrop: true,
+                endless: false,
             },
             None,
         );

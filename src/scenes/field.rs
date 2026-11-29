@@ -74,7 +74,10 @@ const METEORS: [Meteor; 3] = [
 
 #[derive(Clone, Copy)]
 struct Params {
+    /// Непрерывные часы: для ветра, мерцания и светлячков.
     t: f32,
+    /// Время сюжета по кругу: для падающих звёзд.
+    story: f32,
     pulse: f32,
     /// Веса настроений неба: ночь, синева с сиянием, предрассветье (в сумме 1).
     mood: [f32; 3],
@@ -132,6 +135,13 @@ impl Scene for Field {
     }
 
     fn caption(&self, ctx: &Ctx) -> &'static str {
+        if ctx.endless {
+            return match ctx.t {
+                t if t < 11.0 => "бесконечно · Млечный Путь",
+                t if t < 22.0 => "бесконечно · сияние",
+                _ => "бесконечно · рассвет",
+            };
+        }
         match ctx.t {
             t if t < 1.7 => "из букв",
             t if t < 11.0 => "Млечный Путь",
@@ -143,18 +153,22 @@ impl Scene for Field {
     }
 
     fn render(&mut self, frame: &mut Frame, ctx: &Ctx) {
+        // Сюжет неба идёт по кругу и на стыке сходится сам (ночь в начале и в конце),
+        // а ветер, мерцание и светлячки идут по непрерывным часам.
         let t = ctx.t;
+        let clock = ctx.clock;
         let blue = sstep(9.0, 13.0, t) * (1.0 - sstep(20.0, 24.0, t));
         let dawn = sstep(22.0, 26.0, t) * (1.0 - sstep(31.0, 34.5, t));
         let night = (1.0 - blue - dawn).max(0.0);
         let sum = night + blue + dawn;
         let p = Params {
-            t,
+            t: clock,
+            story: t,
             pulse: ctx.pulse(),
             mood: [night / sum, blue / sum, dawn / sum],
             aurora: sstep(11.0, 14.0, t) * (1.0 - sstep(19.5, 22.5, t)),
             tilt: 0.1 * (t / DURATION * TAU).sin(),
-            wind: 0.6 + 0.3 * (t * 0.45).sin() + 0.25 * (t * 1.3).sin().max(0.0),
+            wind: 0.6 + 0.3 * (clock * 0.45).sin() + 0.25 * (clock * 1.3).sin().max(0.0),
             fireflies: sstep(17.0, 19.0, t) * (1.0 - sstep(31.0, 33.0, t)),
         };
         frame.shade(|px| shade(px, &p));
@@ -227,7 +241,7 @@ fn sky(x: f32, y: f32, px: &Px, p: &Params) -> Rgb {
 
     // Падающие звёзды: яркая голова и тающий хвост.
     for (at, a, b) in METEORS {
-        let k = (p.t - at) / 0.7;
+        let k = (p.story - at) / 0.7;
         if (0.0..1.0).contains(&k) {
             let head = (lerp(a.0, b.0, k), lerp(a.1, b.1, k));
             let tail_k = (k - 0.35).max(0.0);
@@ -401,7 +415,7 @@ mod tests {
             let mut f = Frame::new(cols, rows, false);
             for i in 0..72 {
                 let t = i as f32 * DURATION / 72.0;
-                s.render(&mut f, &Ctx { t, bpm: 60.0 });
+                s.render(&mut f, &Ctx::at(t, 60.0));
                 assert!(f.cells.iter().all(|c| c.color.r.is_finite()));
             }
         }

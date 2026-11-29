@@ -209,7 +209,7 @@ mod tests {
         let mut f = Frame::new(40, 20, false);
         for i in 0..100 {
             let t = i as f32 * DURATION / 100.0;
-            s.render(&mut f, &Ctx { t, bpm: 84.0 });
+            s.render(&mut f, &Ctx::at(t, 84.0));
             assert!(
                 f.cells
                     .iter()
