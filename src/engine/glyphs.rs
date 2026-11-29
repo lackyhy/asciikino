@@ -21,6 +21,9 @@ pub struct Glyphs {
     ramp: Vec<char>,
     source: Vec<char>,
     pub mode: GlyphMode,
+    /// Насколько случайно разбросан выбор символа вокруг «правильного» по яркости.
+    /// Маленькое значение: чистая лестница плотности. Большое: картинка похожа на текст.
+    pub jitter: f32,
 }
 
 impl Glyphs {
@@ -33,6 +36,7 @@ impl Glyphs {
             ramp: RAMP.chars().collect(),
             source,
             mode,
+            jitter: 0.06,
         }
     }
 
@@ -61,7 +65,7 @@ impl Glyphs {
         match self.mode {
             GlyphMode::Ramp => {
                 let n = self.ramp.len();
-                let k = (level + dither * 0.06).clamp(0.0, 0.9999);
+                let k = (level + dither * self.jitter).clamp(0.0, 0.9999);
                 self.ramp[(k * n as f32) as usize]
             }
             GlyphMode::Source => {

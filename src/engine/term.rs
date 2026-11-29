@@ -1,6 +1,7 @@
 //! Вывод в терминал: альтернативный экран, сырой режим и быстрое кодирование кадра
 //! в ANSI-последовательности с 24-битным цветом.
 
+use super::font;
 use super::frame::Frame;
 use super::glyphs::Glyphs;
 use super::math::{Rgb, clamp01, hash2};
@@ -40,7 +41,7 @@ impl Drop for TerminalGuard {
 #[inline]
 fn tone(color: Rgb) -> (f32, [u8; 3]) {
     let c = color.clamp01();
-    let level = clamp01(c.luma().powf(0.7) * 1.2);
+    let level = clamp01(c.luma().powf(0.65) * 1.4);
     // Редкий символ сам по себе выглядит темнее, поэтому цвет немного подтягиваем,
     // но не до конца: контраст между тенями и светом должен остаться.
     let m = c.max_channel().max(1e-4);
@@ -49,47 +50,96 @@ fn tone(color: Rgb) -> (f32, [u8; 3]) {
     (level, [q(out.r), q(out.g), q(out.b)])
 }
 
+/// Что видно в клетке терминала `(col, row)`, если смотреть на кадр через лупу `zoom`.
+/// `center`: точка, в которую летит камера, в долях ширины и высоты.
+/// Клетка кадра становится буквой размером `zoom × zoom` клеток (по высоте символ
+/// и так вдвое выше ширины, поэтому пропорции буквы сохраняются).
+fn magnify(
+    cells: &[(char, [u8; 3])],
+    cols: usize,
+    rows: usize,
+    col: usize,
+    row: usize,
+    zoom: f32,
+    center: (f32, f32),
+) -> (char, [u8; 3]) {
+    let (cx, cy) = (center.0 * cols as f32, center.1 * rows as f32);
+    let vx = cx + (col as f32 + 0.5 - cols as f32 * 0.5) / zoom;
+    let vy = cy + (row as f32 + 0.5 - rows as f32 * 0.5) / zoom;
+    let (sc, sr) = (vx.floor(), vy.floor());
+    if sc < 0.0 || sr < 0.0 || sc >= cols as f32 || sr >= rows as f32 {
+        return (' ', [0; 3]);
+    }
+    let (ch, rgb) = cells[sr as usize * cols + sc as usize];
+    let fx = ((vx - sc) * font::W as f32) as usize;
+    let fy = ((vy - sr) * font::H as f32) as usize;
+    if font::ink(ch, fx, fy) {
+        (ch, rgb)
+    } else {
+        (' ', rgb)
+    }
+}
+
 pub struct Encoder {
     buf: Vec<u8>,
+    cells: Vec<(char, [u8; 3])>,
 }
 
 impl Encoder {
     pub fn new() -> Self {
         Self {
             buf: Vec::with_capacity(1 << 20),
+            cells: Vec::new(),
         }
     }
 
     /// Собрать кадр целиком в один буфер и отправить одной записью.
     /// Цветовая escape-последовательность пишется только когда цвет меняется.
+    ///
+    /// `zoom > 1` включает «лупу»: камера влетает в центр кадра, и каждая клетка
+    /// рисуется крупной буквой по растру из [`font`] размером `zoom × zoom` клеток.
+    #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
         out: &mut impl Write,
         frame: &Frame,
         glyphs: &Glyphs,
         tick: usize,
+        zoom: (f32, (f32, f32)),
         status: Option<&str>,
     ) -> io::Result<()> {
+        // 1. Каждой клетке: символ и цвет.
+        self.cells.clear();
+        self.cells
+            .extend(frame.cells.iter().enumerate().map(|(idx, shade)| {
+                let (level, rgb) = tone(shade.color);
+                let ch = shade.glyph.unwrap_or_else(|| {
+                    let (col, row) = (idx % frame.cols, idx / frame.cols);
+                    let dither = hash2(col as i32, row as i32) - 0.5;
+                    glyphs.pick(level, dither, idx, tick)
+                });
+                (ch, rgb)
+            }));
+
+        // 2. Вывод.
         let b = &mut self.buf;
         b.clear();
         // Synchronized output: терминал покажет кадр только целиком, без мерцания.
         b.extend_from_slice(b"\x1b[?2026h\x1b[H");
         let mut last: Option<[u8; 3]> = None;
         let mut utf8 = [0u8; 4];
-        for row in 0..frame.rows {
+        let (cols, rows) = (frame.cols, frame.rows);
+        let (zoom, center) = zoom;
+        let zoomed = zoom > 1.5;
+        for row in 0..rows {
             if row > 0 {
                 b.extend_from_slice(b"\r\n");
             }
-            for col in 0..frame.cols {
-                let idx = row * frame.cols + col;
-                let shade = frame.cells[idx];
-                let (level, rgb) = tone(shade.color);
-                let ch = match shade.glyph {
-                    Some(g) => g,
-                    None => {
-                        let dither = hash2(col as i32, row as i32) - 0.5;
-                        glyphs.pick(level, dither, idx, tick)
-                    }
+            for col in 0..cols {
+                let (ch, rgb) = if zoomed {
+                    magnify(&self.cells, cols, rows, col, row, zoom, center)
+                } else {
+                    self.cells[row * cols + col]
                 };
                 if ch != ' ' && last != Some(rgb) {
                     push_color(b, rgb);

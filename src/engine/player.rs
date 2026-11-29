@@ -46,7 +46,11 @@ fn status_line(
     let mut parts = vec![
         format!(" asciikino › {}", scene.title()),
         format!("{}×{} символов", frame.cols, frame.rows),
-        format!("{} {}", glyphs.count(), plural(glyphs.count(), "глиф", "глифа", "глифов")),
+        format!(
+            "{} {}",
+            glyphs.count(),
+            plural(glyphs.count(), "глиф", "глифа", "глифов")
+        ),
         format!("{:.0} bpm", ctx.bpm),
         format!("{fps:.0} fps"),
         format!("{} / {}", mmss(ctx.t), mmss(scene.duration())),
@@ -68,6 +72,7 @@ fn status_line(
 
 /// Интерактивный показ сцены в терминале.
 pub fn play(mut scene: Box<dyn Scene>, mut glyphs: Glyphs, cfg: Settings) -> io::Result<()> {
+    glyphs.jitter = scene.jitter();
     let _guard = TerminalGuard::enter()?;
     let mut out = io::BufWriter::with_capacity(1 << 20, io::stdout().lock());
     let mut enc = Encoder::new();
@@ -103,7 +108,8 @@ pub fn play(mut scene: Box<dyn Scene>, mut glyphs: Glyphs, cfg: Settings) -> io:
         let status = show_status
             .then(|| status_line(scene.as_ref(), &frame, &glyphs, &ctx, fps, speed, paused));
         let tick = (t * SOURCE_FLOW) as usize;
-        enc.draw(&mut out, &frame, &glyphs, tick, status.as_deref())?;
+        let zoom = (scene.zoom(&ctx), scene.zoom_center(&ctx));
+        enc.draw(&mut out, &frame, &glyphs, tick, zoom, status.as_deref())?;
 
         // Ждём до следующего кадра, заодно слушая клавиатуру.
         let deadline = now + target;
@@ -155,7 +161,15 @@ pub fn snapshot(
     scene.render(&mut frame, &ctx);
     let mut out = io::stdout().lock();
     let mut enc = Encoder::new();
-    enc.draw(&mut out, &frame, glyphs, (ctx.t * SOURCE_FLOW) as usize, None)?;
+    let zoom = (scene.zoom(&ctx), scene.zoom_center(&ctx));
+    enc.draw(
+        &mut out,
+        &frame,
+        glyphs,
+        (ctx.t * SOURCE_FLOW) as usize,
+        zoom,
+        None,
+    )?;
     out.write_all(b"\x1b[0m\n")?;
     Ok(())
 }
@@ -170,8 +184,10 @@ pub fn bench(mut scene: Box<dyn Scene>, glyphs: &Glyphs, cols: usize, rows: usiz
     let start = Instant::now();
     for i in 0..frames {
         let t = (i as f32 / 60.0).rem_euclid(duration);
-        scene.render(&mut frame, &Ctx { t, bpm });
-        enc.draw(&mut sink, &frame, glyphs, i, None).ok();
+        let ctx = Ctx { t, bpm };
+        scene.render(&mut frame, &ctx);
+        let zoom = (scene.zoom(&ctx), scene.zoom_center(&ctx));
+        enc.draw(&mut sink, &frame, glyphs, i, zoom, None).ok();
     }
     let secs = start.elapsed().as_secs_f64();
     println!(

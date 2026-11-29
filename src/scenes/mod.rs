@@ -24,6 +24,7 @@ impl Ctx {
     }
 
     /// Импульс в такт: 1 в момент удара, экспоненциально гаснет до следующего.
+    #[allow(dead_code)] // общий помощник для сцен со своим ритмом
     pub fn pulse(&self) -> f32 {
         (-(self.t % self.beat()) / 0.16).exp()
     }
@@ -42,6 +43,18 @@ pub trait Scene: Send {
     fn source(&self) -> &'static str;
     /// Нарисовать кадр.
     fn render(&mut self, frame: &mut Frame, ctx: &Ctx);
+    /// Зум камеры: 1 = обычный вид, больше 1 = камера влетает в буквы.
+    fn zoom(&self, _ctx: &Ctx) -> f32 {
+        1.0
+    }
+    /// Куда летит камера при зуме: доли ширины и высоты кадра.
+    fn zoom_center(&self, _ctx: &Ctx) -> (f32, f32) {
+        (0.5, 0.5)
+    }
+    /// Разброс символов (см. [`crate::engine::glyphs::Glyphs::jitter`]).
+    fn jitter(&self) -> f32 {
+        0.06
+    }
     /// Короткая подпись текущего момента («из окна», «тоннель»…).
     fn caption(&self, _ctx: &Ctx) -> &'static str {
         ""
@@ -58,7 +71,7 @@ pub struct SceneEntry {
 pub const CATALOG: &[SceneEntry] = &[SceneEntry {
     id: "train",
     title: "Ночной поезд",
-    about: "Сумерки, ЛЭП и дождь, мимо проносится поезд, а потом мы едем в нём: горы, лес, тоннель",
+    about: "Вид из окна вагона: ночь, дождь, ЛЭП, встречный поезд на дропе и подъём над лесом",
     make: || Box::new(train::NightTrain),
 }];
 

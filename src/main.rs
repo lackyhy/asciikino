@@ -94,7 +94,8 @@ fn main() -> ExitCode {
     };
 
     let scene = (entry.make)();
-    let glyphs = Glyphs::new(cli.glyphs, scene.source());
+    let mut glyphs = Glyphs::new(cli.glyphs, scene.source());
+    glyphs.jitter = scene.jitter();
 
     let result = if let Some(n) = cli.bench {
         player::bench(scene, &glyphs, 216, 90, n.max(1));

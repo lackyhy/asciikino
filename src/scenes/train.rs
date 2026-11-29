@@ -1,11 +1,14 @@
-//! «Ночной поезд».
+//! «Ночной поезд»: вид из окна вагона, ночь, дождь, 80 bpm.
 //!
-//! Таймлайн (40 секунд, зациклено):
-//!   0  – 11  у переезда: луна, ЛЭП, дождь; справа приближается фара, мимо проносится поезд
-//!   12 – 38  мы в вагоне и смотрим в окно: параллакс гор, холмов, леса и столбов
-//!     19 – 28  мост над рекой: лес уходит вниз, в воде дрожит луна, мелькают фермы
-//!     30 – 34  тоннель: фонари пролетают ровно в такт музыке
-//!   38 – 40  наплыв обратно к переезду, цикл бесшовный
+//! Таймлайн (24 секунды, зациклено):
+//!    0.0 –  1.7  камера вылетает из гигантских букв, и из текста проявляется окно
+//!    1.7 –  9.0  тишина: ползут столбы с проводами, луна, розовые отсветы за горами, дождь;
+//!                пульс только на каждый четвёртый удар
+//!    9.0         дроп: мимо окна с рёвом проносится встречный поезд
+//!    9.6 – 11.0  небо светлеет, за горами разгорается свечение, пульс на каждый удар
+//!   11.0 – 14.0  подъём: вагон кренится, столбы уходят вниз, под нами верхушки деревьев
+//!   17.0 – 20.0  спуск обратно
+//!   22.3 – 24.0  камера влетает в буквы, и цикл начинается заново
 //!
 //! Экранные координаты: `y` от 0 (верх) до 1 (низ), `x` от центра, единицы одинаковые по осям.
 
@@ -13,58 +16,90 @@ use super::{Ctx, Scene};
 use crate::engine::frame::{Frame, Px, Shade};
 use crate::engine::math::*;
 
-const DURATION: f32 = 40.0;
+const DURATION: f32 = 24.0;
+const BPM: f32 = 80.0;
+/// Момент «дропа»: 12 ударов при 80 bpm.
+const DROP: f32 = 9.0;
 
-// Палитра: фиолетовые сумерки, тёплый свет окон.
-const SKY_TOP: Rgb = Rgb::hex(22, 18, 58);
-const SKY_MID: Rgb = Rgb::hex(84, 66, 150);
-const SKY_LOW: Rgb = Rgb::hex(196, 128, 176);
-const SKY_GLOW: Rgb = Rgb::hex(255, 176, 160);
-const CLOUD: Rgb = Rgb::hex(128, 108, 176);
-const STAR: Rgb = Rgb::hex(215, 215, 255);
-const MOON: Rgb = Rgb::hex(244, 236, 210);
-const MOON_HALO: Rgb = Rgb::hex(150, 140, 205);
-const MOUNT_HI: Rgb = Rgb::hex(104, 86, 160);
-const MOUNT_LO: Rgb = Rgb::hex(62, 50, 108);
-const HILL: Rgb = Rgb::hex(36, 30, 64);
-const FOREST: Rgb = Rgb::hex(9, 8, 18);
-const FIELD: Rgb = Rgb::hex(28, 23, 44);
-const WATER: Rgb = Rgb::hex(30, 27, 62);
-const WIRE: Rgb = Rgb::hex(16, 13, 26);
-const RAIN: Rgb = Rgb::hex(165, 175, 225);
-const WARM: Rgb = Rgb::hex(255, 212, 150);
-const STRIPE: Rgb = Rgb::hex(214, 52, 72);
-const STEEL_HI: Rgb = Rgb::hex(96, 100, 134);
-const STEEL_LO: Rgb = Rgb::hex(44, 46, 68);
-const RAIL: Rgb = Rgb::hex(130, 126, 160);
-const GRAVEL: Rgb = Rgb::hex(34, 30, 46);
-const LAMP: Rgb = Rgb::hex(255, 150, 60);
-const WALL: Rgb = Rgb::hex(20, 16, 26);
-const FRAME_RIM: Rgb = Rgb::hex(150, 140, 178);
+/// Линия горизонта (подножие гор).
+const H: f32 = 0.62;
+/// Окно: центр по вертикали, половина высоты, радиус углов.
+const WIN_CY: f32 = 0.5;
+const WIN_HALF_H: f32 = 0.45;
+const WIN_R: f32 = 0.05;
 
-// Геометрия поезда (сцена у переезда).
-const CARS: f32 = 6.0;
-const CAR: f32 = 0.92;
-const GAP: f32 = 0.035;
-const ROOF: f32 = 0.50;
-const RAIL_Y: f32 = 0.85;
+/// Две палитры: «тишина» до дропа и «свет» после. Между ними плавный переход.
+struct Palette {
+    sky_top: Rgb,
+    sky_mid: Rgb,
+    sky_low: Rgb,
+    sky_horizon: Rgb,
+    mountain: Rgb,
+    mist: Rgb,
+    ground: Rgb,
+    wire: Rgb,
+}
 
-// Окно вагона (вторая часть).
-const WIN_CY: f32 = 0.46;
-const WIN_HALF_H: f32 = 0.36;
+const DARK: Palette = Palette {
+    sky_top: Rgb::hex(54, 58, 122),
+    sky_mid: Rgb::hex(88, 72, 142),
+    sky_low: Rgb::hex(128, 80, 126),
+    sky_horizon: Rgb::hex(200, 100, 112),
+    mountain: Rgb::hex(72, 60, 124),
+    mist: Rgb::hex(46, 32, 68),
+    ground: Rgb::hex(18, 14, 30),
+    wire: Rgb::hex(12, 10, 20),
+};
 
-/// Скорость поезда во второй части: разгон, ход, торможение к концу.
+const LIT: Palette = Palette {
+    sky_top: Rgb::hex(100, 116, 186),
+    sky_mid: Rgb::hex(160, 150, 210),
+    sky_low: Rgb::hex(205, 190, 215),
+    sky_horizon: Rgb::hex(236, 216, 186),
+    mountain: Rgb::hex(150, 135, 200),
+    mist: Rgb::hex(205, 195, 235),
+    ground: Rgb::hex(22, 18, 34),
+    wire: Rgb::hex(16, 14, 26),
+};
+
+const GLOW: Rgb = Rgb::hex(255, 222, 128);
+const PINK: Rgb = Rgb::hex(226, 104, 112);
+const MOON: Rgb = Rgb::hex(235, 230, 210);
+const MOON_HALO: Rgb = Rgb::hex(120, 120, 160);
+const RAIN: Rgb = Rgb::hex(190, 190, 225);
+const WALL: Rgb = Rgb::hex(50, 48, 56);
+const TRAIN_BODY: Rgb = Rgb::hex(40, 52, 64);
+const TRAIN_WINDOW: Rgb = Rgb::hex(226, 214, 150);
+const TRAIN_STRIPE: Rgb = Rgb::hex(192, 50, 66);
+const HEADLIGHT: Rgb = Rgb::hex(255, 250, 228);
+
+/// Встречный поезд: три вагона, проносится на дропе.
+const TRAIN_START: f32 = DROP - 0.4;
+const TRAIN_SPEED: f32 = 3.4;
+const TRAIN_CAR: f32 = 1.58;
+const TRAIN_LEN: f32 = 3.0 * TRAIN_CAR;
+
+/// Скорость нашего поезда: до дропа ползём, после разгоняемся.
 fn ride_speed(t: f32) -> f32 {
-    1.2 * sstep(11.0, 15.0, t) * (1.0 - 0.55 * sstep(34.5, 39.0, t))
+    0.25 + 0.85 * sstep(DROP + 0.5, DROP + 2.0, t)
 }
 
 /// Пройденный путь: численный интеграл скорости (раз в кадр, это дёшево).
 fn ride_distance(t: f32) -> f32 {
-    const STEPS: usize = 256;
+    const STEPS: usize = 192;
     let dt = t / STEPS as f32;
     (0..STEPS)
         .map(|i| ride_speed((i as f32 + 0.5) * dt) * dt)
         .sum()
+}
+
+/// Ритм: до дропа редкий мягкий удар раз в такт (4 доли), после: резкий на каждую долю.
+fn pulse(t: f32, beat: f32) -> f32 {
+    if t < DROP {
+        0.35 * (-(t % (4.0 * beat)) / 0.4).exp()
+    } else {
+        (-((t - DROP) % beat) / 0.16).exp()
+    }
 }
 
 /// Всё, что считается один раз на кадр, а не для каждой клетки.
@@ -73,34 +108,18 @@ struct Params {
     t: f32,
     pulse: f32,
     aspect: f32,
-    /// Вес первой части (переезд). Вторая часть получает `1 - act1`.
-    act1: f32,
-    /// Координата носа поезда в первой части.
-    front: f32,
-    /// Пройденный путь во второй части.
-    scroll: f32,
-    /// 0..1: насколько мы «на мосту».
-    bridge: f32,
-    /// Наклон вагона, радианы.
+    /// 0..1: «тишина» → «свет».
+    lit: f32,
+    /// 0..1: насколько вагон поднялся над лесом.
+    alt: f32,
+    /// Крен вагона, радианы.
     tilt: f32,
-    /// 0..1: насколько мы в тоннеле.
-    tunnel: f32,
-    /// Расстояние между фонарями тоннеля: подобрано так, чтобы они пролетали в такт.
-    lamp_period: f32,
-}
-
-/// Описание пейзажа: одна функция рисует его и для переезда, и для вида из окна.
-struct View {
-    horizon: f32,
-    forest_base: f32,
+    /// Пройденный путь (для параллакса).
     scroll: f32,
-    bridge: f32,
-    moon: (f32, f32),
-    t: f32,
-    pulse: f32,
+    /// Координата носа встречного поезда.
+    train: f32,
 }
 
-#[derive(Default)]
 pub struct NightTrain;
 
 impl Scene for NightTrain {
@@ -112,484 +131,242 @@ impl Scene for NightTrain {
         DURATION
     }
 
+    fn bpm(&self) -> f32 {
+        BPM
+    }
+
     fn source(&self) -> &'static str {
         include_str!("train.rs")
     }
 
+    fn jitter(&self) -> f32 {
+        0.3
+    }
+
+    fn zoom(&self, ctx: &Ctx) -> f32 {
+        const MAX: f32 = 20.0;
+        let k = (1.0 - sstep(0.15, 1.7, ctx.t)) + sstep(22.3, 24.0, ctx.t);
+        MAX.powf(k)
+    }
+
+    fn zoom_center(&self, ctx: &Ctx) -> (f32, f32) {
+        // Влетаем обратно в буквы там, где горит свечение.
+        let outro = sstep(20.0, 22.3, ctx.t);
+        (lerp(0.5, 0.38, outro), lerp(0.45, 0.42, outro))
+    }
+
     fn caption(&self, ctx: &Ctx) -> &'static str {
         match ctx.t {
-            t if t < 3.0 => "у переезда",
-            t if t < 11.5 => "поезд",
-            t if t < 19.0 => "из окна",
-            t if t < 28.0 => "мост",
-            t if t < 30.3 => "из окна",
-            t if t < 33.8 => "тоннель",
-            t if t < 38.0 => "из окна",
-            _ => "у переезда",
+            t if t < 1.7 => "из букв",
+            t if t < DROP - 0.1 => "тишина",
+            t if t < 10.6 => "встречный",
+            t if t < 11.0 => "дроп",
+            t if t < 14.0 => "подъём",
+            t if t < 17.0 => "над лесом",
+            t if t < 20.0 => "спуск",
+            t if t < 22.3 => "дождь",
+            _ => "в буквы",
         }
     }
 
     fn render(&mut self, frame: &mut Frame, ctx: &Ctx) {
         let t = ctx.t;
+        let up = sstep(11.0, 12.2, t) - sstep(12.8, 14.0, t);
+        let down = sstep(17.0, 18.2, t) - sstep(18.8, 20.0, t);
         let aspect = frame.aspect();
-        let up = sstep(19.0, 20.5, t) - sstep(20.5, 22.0, t);
-        let down = sstep(25.0, 26.5, t) - sstep(26.5, 28.0, t);
         let p = Params {
             t,
-            pulse: ctx.pulse(),
+            pulse: pulse(t, ctx.beat()),
             aspect,
-            act1: (1.0 - sstep(11.5, 13.0, t)) + sstep(38.0, 40.0, t),
-            front: aspect * 0.5 + 0.25 - (t - 2.5).max(0.0) * 1.15,
+            lit: sstep(DROP + 0.6, DROP + 2.0, t),
+            alt: sstep(11.0, 14.0, t) * (1.0 - sstep(17.0, 20.0, t)),
+            tilt: 5.0_f32.to_radians() * (up - down),
             scroll: ride_distance(t),
-            bridge: sstep(19.5, 21.5, t) * (1.0 - sstep(25.5, 27.5, t)),
-            tilt: 4.0_f32.to_radians() * (up - down),
-            tunnel: sstep(30.3, 30.6, t) * (1.0 - sstep(33.4, 33.8, t)),
-            lamp_period: ctx.beat() * ride_speed(32.0) * 1.6,
+            train: aspect * 0.5 + 0.2 - (t - TRAIN_START) * TRAIN_SPEED,
         };
         frame.shade(|px| shade(px, &p));
     }
 }
 
 fn shade(px: &Px, p: &Params) -> Shade {
-    if p.act1 >= 0.999 {
-        return crossing(px, p);
-    }
-    if p.act1 <= 0.001 {
-        return window(px, p);
-    }
-    let a = crossing(px, p);
-    let b = window(px, p);
-    Shade {
-        color: mix(b.color, a.color, p.act1),
-        glyph: if p.act1 > 0.5 { a.glyph } else { b.glyph },
-    }
-}
-
-// ───────────────────────────── пейзаж ─────────────────────────────
-
-fn landscape(x: f32, y: f32, v: &View) -> Rgb {
-    let h = v.horizon;
-
-    // Небо: градиент от тёмно-синего к розовому зареву у горизонта.
-    let g = clamp01(y / h);
-    let mut c = mix(SKY_TOP, SKY_MID, sstep(0.0, 0.75, g));
-    c = mix(c, SKY_LOW, sstep(0.6, 1.0, g));
-    c = mix(c, SKY_GLOW, sstep(0.9, 1.0, g) * 0.45);
-
-    // Луна, гало и облака, подсвеченные луной.
-    let (mx, my) = v.moon;
-    let (dx, dy) = (x - mx, y - my);
-    let d = (dx * dx + dy * dy).sqrt();
-    let r = 0.065;
-    let halo = (-(d - r).max(0.0) / 0.09).exp() * (0.32 + 0.12 * v.pulse);
-    c += MOON_HALO * halo * (1.0 - 0.5 * g);
-    let cl = fbm((x + v.scroll * 0.01 + v.t * 0.015) * 2.2, y * 7.0 + 3.0, 4);
-    let cloud = sstep(0.52, 0.76, cl) * (1.0 - sstep(0.5, 1.0, g));
-    c = mix(c, CLOUD + MOON_HALO * (halo * 0.8), cloud * 0.7);
-    let disc = 1.0 - sstep(r - 0.006, r, d);
-    if disc > 0.0 {
-        let crater = fbm(dx * 30.0 + 5.0, dy * 30.0, 3);
-        c = mix(c, MOON * (0.8 + 0.28 * crater), disc * (1.0 - 0.45 * cloud));
-    }
-
-    // Дальние горы: самый медленный слой параллакса.
-    let xm = x + v.scroll * 0.03;
-    let peaks = 0.09 * (0.5 + 0.5 * (xm * 1.7 + 0.6).sin()).powi(3)
-        + 0.05 * (0.5 + 0.5 * (xm * 3.9 + 2.0).sin()).powi(4);
-    let ridge = h - 0.06 - peaks
-        + periodic(xm, 5.0, &[(1.0, 0.018, 0.3), (4.0, 0.008, 1.1), (9.0, 0.004, 2.3)]);
-    if y > ridge {
-        let mut m = mix(MOUNT_HI, MOUNT_LO, sstep(ridge, h + 0.02, y));
-        m += MOON_HALO * (0.25 * (1.0 - sstep(0.0, 0.012, y - ridge)));
-        c = mix(m, c, 0.22);
-    }
-
-    // Холмы.
-    let xh = x + v.scroll * 0.12;
-    let hill = h - 0.012
-        + periodic(xh, 3.0, &[(1.0, 0.018, 0.2), (3.0, 0.01, 1.4), (7.0, 0.004, 0.7)]);
-    if y > hill {
-        c = HILL;
-        // Под холмами: поле или (на мосту) река с дрожащим отражением луны.
-        let below = y - (hill + 0.03);
-        if below > 0.0 {
-            let field = mix(FIELD, FIELD * 0.6, sstep(0.0, 0.3, below));
-            let ripple = noise((x + v.scroll * 0.2) * 30.0, y * 90.0 - v.t * 3.0);
-            let column = (-(x - mx).abs() / (0.02 + below * 0.15)).exp();
-            let water = mix(WATER, SKY_LOW * 0.5, (1.0 - sstep(0.0, 0.2, below)) * 0.5)
-                + MOON * (column * sstep(0.45, 0.8, ripple) * 0.8);
-            c = mix(field, water, v.bridge);
-        }
-    }
-
-    // Лес: два ряда елей разной высоты, самый быстрый слой пейзажа.
-    let xt = x + v.scroll * 0.5;
-    for (w, off, hmax) in [(0.045, 0.0, 0.10), (0.033, 0.37, 0.07)] {
-        let u = (xt + off) / w;
-        let i = u.floor() as i32;
-        let prof = 1.0 - (2.0 * fract(u) - 1.0).abs();
-        let tiers = prof * (0.82 + 0.18 * fract(prof * 4.0));
-        let hh = hmax * (0.45 + 0.55 * hash1(i));
-        if y > v.forest_base - hh * tiers {
-            c = mix(FOREST, HILL, 0.15 * hash1(i + 11));
-        }
-    }
-    if y > v.forest_base {
-        // Земля у полотна смазана скоростью.
-        let streak = noise((x + v.scroll * 2.5) * 3.0, y * 60.0);
-        c = FIELD * (0.55 + 0.35 * streak);
-    }
-    c
-}
-
-/// Звёзды привязаны к клеткам, чтобы быть острыми точками.
-fn star(px: &Px, sky_limit: f32, t: f32) -> Option<Shade> {
-    if px.y > sky_limit {
-        return None;
-    }
-    let h = hash2(px.col as i32 * 3 + 1, px.row as i32 * 5 + 7);
-    if h < 0.985 {
-        return None;
-    }
-    let tw = 0.55 + 0.45 * (t * 2.5 + h * 300.0).sin();
-    let glyph = if h > 0.997 { '*' } else if h > 0.992 { '+' } else { '.' };
-    Some(Shade {
-        color: STAR * tw * (1.0 - px.y / sky_limit * 0.6),
-        glyph: Some(glyph),
-    })
-}
-
-/// ЛЭП: столбы с периодом `period`, провода провисают между ними.
-fn power_line(px: &Px, x: f32, y: f32, xoff: f32, period: f32, top: f32, sag: f32) -> Option<Shade> {
-    let u = (x + xoff) / period;
-    let f = fract(u);
-    let to_pole = f.min(1.0 - f) * period;
-    let dark = |glyph| Some(Shade { color: WIRE, glyph: Some(glyph) });
-    if y > top - 0.01 && to_pole < px.cell_w * 0.9 {
-        return dark('|');
-    }
-    if to_pole < 0.06 && (y - (top + 0.012)).abs() < px.cell_h * 0.6 {
-        return dark('=');
-    }
-    for i in 0..3 {
-        let wy = top + 0.015 + i as f32 * 0.024 + sag * 4.0 * f * (1.0 - f);
-        if (y - wy).abs() < px.cell_h * 0.55 {
-            // Наклон провода в клетках: какой символ лучше его рисует.
-            let slope = sag * 4.0 * (1.0 - 2.0 * f) / period * px.cell_w / px.cell_h;
-            let glyph = if slope.abs() < 0.35 {
-                '-'
-            } else if slope > 0.0 {
-                '\\'
-            } else {
-                '/'
-            };
-            return dark(glyph);
-        }
-    }
-    None
-}
-
-/// Дождь: косые струи, каждая «полоса» со своей скоростью и фазой. Возвращает яркость 0..1.
-fn rain(px: &Px, t: f32, slant: f32, speed: f32, density: f32) -> f32 {
-    let lane = (px.col as f32 + px.row as f32 * slant).floor() as i32;
-    if hash1(lane.wrapping_mul(7) + 3) > density {
-        return 0.0;
-    }
-    let v = speed * (0.8 + 0.5 * hash1(lane + 99));
-    let s = fract(t * v - px.y * 1.5 + hash1(lane) * 13.0);
-    let len = 0.08;
-    if s < len { 1.0 - s / len } else { 0.0 }
-}
-
-fn add_rain(mut s: Shade, k: f32, glyph: char, gain: f32) -> Shade {
-    if k > 0.0 {
-        s.color += RAIN * (k * gain);
-        if k > 0.35 {
-            s.glyph = Some(glyph);
-        }
-    }
-    s
-}
-
-// ───────────────────────────── у переезда ─────────────────────────────
-
-fn crossing(px: &Px, p: &Params) -> Shade {
     let (x, y) = (px.x, px.y);
-    let view = View {
-        horizon: 0.56,
-        forest_base: 0.62,
-        scroll: 0.0,
-        bridge: 0.0,
-        moon: (p.aspect * 0.22, 0.17),
-        t: p.t,
-        pulse: p.pulse,
-    };
-    let mut s = Shade::color(landscape(x, y, &view));
-    if let Some(st) = star(px, 0.4, p.t) {
-        if s.color.luma() < 0.35 {
-            s = st;
-        }
-    }
+    let d = sd_round_box(x, y - WIN_CY, p.aspect * 0.5 - 0.05, WIN_HALF_H, WIN_R);
 
-    // Насыпь и рельсы.
-    if y > RAIL_Y - 0.008 {
-        let gravel = noise(x * 60.0, y * 40.0);
-        s = Shade::color(GRAVEL * (0.7 + 0.5 * gravel));
-        let rail = |ry: f32| (y - ry).abs() < px.cell_h * 0.5;
-        if rail(RAIL_Y) || rail(RAIL_Y + 0.024) {
-            s = Shade { color: RAIL, glyph: Some('=') };
-        }
-    }
-
-    // Отсвет окон на насыпи, пока поезд проезжает.
-    let u = x - p.front;
-    if (0.0..CARS * CAR).contains(&u) && y > RAIL_Y {
-        let k = (u / CAR).floor();
-        let l = u - k * CAR;
-        let wi = ((l - 0.06) / 0.16).floor() as i32;
-        if lit_window(k as i32, wi) && l > 0.1 {
-            s.color += WARM * (0.2 * (1.0 - sstep(RAIL_Y, 1.0, y)));
-        }
-    }
-
-    if let Some(c) = train(px, p) {
-        s = Shade::color(c);
-    }
-
-    // Фара: яркая точка и луч впереди поезда, подсвечивает и дождь.
-    let ahead = -u;
-    let mut beam = 0.0;
-    if ahead > 0.0 {
-        let spread = 0.012 + ahead * 0.07;
-        beam = (-ahead * 1.1).exp() * (-((y - 0.74 - ahead * 0.02).abs()) / spread).exp();
-        s.color += WARM * (beam * 0.9);
-    }
-    let lamp = ((u * u + (y - 0.74).powi(2)).sqrt() / 0.018).min(10.0);
-    s.color += WARM * ((-lamp).exp() * 2.0);
-
-    if let Some(w) = power_line(px, x, y, p.aspect * 0.2, p.aspect * 0.85, 0.1, 0.1) {
-        s = w;
-    }
-
-    let k = rain(px, p.t, 0.18, 1.6, 0.3);
-    add_rain(s, k, '|', 0.28 + beam * 1.5)
-}
-
-fn lit_window(car: i32, idx: i32) -> bool {
-    hash2(car, idx) > 0.12
-}
-
-fn train(px: &Px, p: &Params) -> Option<Rgb> {
-    let (x, y) = (px.x, px.y);
-    let u = x - p.front;
-    if !(0.0..CARS * CAR).contains(&u) || y < ROOF - 0.01 || y > RAIL_Y {
-        return None;
-    }
-    let k = (u / CAR).floor();
-    let l = u - k * CAR;
-    let len = CAR - GAP;
-    let loco = k == 0.0;
-
-    // Сцепка между вагонами.
-    if l > len {
-        return ((y - 0.75).abs() < px.cell_h).then_some(STEEL_LO * 0.6);
-    }
-
-    // Крыша: скруглённые края, у локомотива скошенный нос.
-    let roof = if loco {
-        ROOF + (0.16 - l).max(0.0) * 0.8
-    } else {
-        ROOF + (0.025 - l).max(0.0) + (l - (len - 0.025)).max(0.0)
-    };
-    if y < roof {
-        return None;
-    }
-
-    // Тележки и колёса.
-    if y > 0.80 {
-        for w in [0.12, 0.24, len - 0.24, len - 0.12] {
-            let d = ((l - w).powi(2) + (y - 0.825).powi(2)).sqrt();
-            if d < 0.024 {
-                let rim = sstep(0.016, 0.022, d);
-                return Some(mix(STEEL_LO * 0.5, RAIL * 0.7, rim));
-            }
-        }
-        return (y < 0.812 && l > 0.08 && l < len - 0.08).then_some(STEEL_LO * 0.45);
-    }
-
-    let mut c = mix(STEEL_HI, STEEL_LO, sstep(ROOF, 0.8, y));
-    // Блик луны вдоль крыши.
-    c += MOON_HALO * (0.45 * (1.0 - sstep(0.0, 0.014, y - roof)));
-
-    // Двери посередине вагона.
-    let door = !loco && (l - len * 0.5).abs() < 0.04;
-    if door && y > 0.55 {
-        c = STEEL_LO * 0.8;
-        if (l - len * 0.5).abs() < 0.022 && (0.57..0.64).contains(&y) {
-            c = WARM * (0.75 + 0.2 * p.pulse);
-        }
-    }
-
-    // Окна с пассажирами.
-    let wl = (l - 0.06) / 0.16;
-    let wi = wl.floor() as i32;
-    let in_row = l > if loco { 0.22 } else { 0.06 } && l < len - 0.08;
-    if !door && in_row && (0.56..0.665).contains(&y) && (0.12..0.82).contains(&fract(wl)) {
-        let ki = k as i32;
-        c = if lit_window(ki, wi) {
-            let mut w = WARM * ((0.78 + 0.2 * hash2(ki, wi + 50)) * (0.85 + 0.25 * p.pulse));
-            if hash2(ki, wi + 7) > 0.55 {
-                let cx = 0.06 + (wi as f32 + 0.47) * 0.16;
-                let head = ((l - cx).powi(2) + (y - 0.605).powi(2)).sqrt() < 0.02;
-                let body = y > 0.632 && (l - cx).abs() < 0.04;
-                if head || body {
-                    w = w * 0.35;
-                }
-            }
-            w
-        } else {
-            Rgb::hex(38, 38, 58)
-        };
-    }
-    // Кабина машиниста.
-    if loco && (0.04..0.18).contains(&l) && (0.56..0.64).contains(&y) && y > roof + 0.04 {
-        c = WARM * 0.55;
-    }
-
-    // Красная полоса, пульсирующая в такт.
-    if (0.705..0.725).contains(&y) {
-        c = STRIPE * (0.85 + 0.3 * p.pulse);
-    }
-    if y > 0.77 {
-        c = STEEL_LO * 0.6;
-    }
-    Some(c)
-}
-
-// ───────────────────────────── из окна ─────────────────────────────
-
-fn window(px: &Px, p: &Params) -> Shade {
-    let (x, y) = (px.x, px.y);
-    let half_w = p.aspect * 0.5 - 0.07;
-    let d = sd_round_box(x, y - WIN_CY, half_w, WIN_HALF_H, 0.07);
-
-    // Стена вагона вокруг окна.
+    // Стена вагона вокруг окна, тоже «из текста».
     if d > 0.0 {
-        let panel = fract((x + p.aspect) / 0.4);
-        let mut c = WALL * (0.85 + 0.2 * (1.0 - y)) + WARM * (0.05 * (1.0 - y));
-        c += LAMP * (0.12 * p.tunnel * lamp_flash(x, p));
-        if panel < 0.012 {
-            c = c * 0.6;
-        }
-        if d < 0.022 {
-            // Металлическая рамка, сверху светлее.
-            c = FRAME_RIM * (if y < WIN_CY { 1.0 } else { 0.7 });
-        }
-        return Shade::color(c);
+        let grain = noise(x * 9.0, y * 9.0);
+        return Shade::color(WALL * (0.8 + 0.3 * grain) * (1.0 + 0.1 * p.pulse));
     }
 
-    // Вагон слегка наклоняется на подъёме и спуске.
+    // Вагон кренится на подъёме и спуске: поворачиваем всё, что за стеклом.
     let (sn, cs) = p.tilt.sin_cos();
     let (rx, ry) = (x, y - WIN_CY);
     let (x, y) = (cs * rx - sn * ry, sn * rx + cs * ry + WIN_CY);
 
-    let view = View {
-        horizon: 0.56,
-        forest_base: 0.64 + 0.5 * p.bridge,
-        scroll: p.scroll,
-        bridge: p.bridge,
-        moon: (p.aspect * 0.26, 0.2),
-        t: p.t,
-        pulse: p.pulse,
-    };
-    let mut s = Shade::color(landscape(x, y, &view));
-    if let Some(st) = star(px, 0.36, p.t) {
-        if s.color.luma() < 0.35 {
-            s = st;
+    let mut c = landscape(x, y, p);
+    c = power_line(c, x, y, px, p);
+    c = oncoming_train(c, x, y, p);
+
+    // Дождь: тонкие косые струйки поверх всего.
+    c += RAIN * (0.42 * rain(px, p.t));
+    // Удар бита: всё чуть вспыхивает.
+    c = c * (1.0 + 0.12 * p.pulse);
+
+    // Тень от рамы по краю стекла.
+    let lip = 1.0 - sstep(-0.014, 0.0, d);
+    Shade::color(c * lip.max(0.35))
+}
+
+fn pal(p: &Params, f: impl Fn(&Palette) -> Rgb) -> Rgb {
+    mix(f(&DARK), f(&LIT), p.lit)
+}
+
+fn landscape(x: f32, y: f32, p: &Params) -> Rgb {
+    // Небо.
+    let g = clamp01(y / H);
+    let mut c = mix(
+        pal(p, |q| q.sky_top),
+        pal(p, |q| q.sky_mid),
+        sstep(0.0, 0.6, g),
+    );
+    c = mix(c, pal(p, |q| q.sky_low), sstep(0.5, 0.95, g));
+    c = mix(c, pal(p, |q| q.sky_horizon), sstep(0.88, 1.0, g) * 0.6);
+    c = c * (0.92 + 0.12 * fbm(x * 3.0 + p.t * 0.02, y * 5.0, 3));
+
+    // До дропа: розовые отсветы заката у горизонта.
+    let patches = 0.5 + 0.5 * (x * 5.0 + 1.3).sin();
+    c += PINK * ((1.0 - p.lit) * 1.1 * patches * (-(H - y).max(0.0) / 0.09).exp());
+
+    // После дропа: свечение за горами.
+    let (gx, gy) = (-0.12 * p.aspect, H - 0.2 + 0.02 * p.alt);
+    let gd = ((x - gx).powi(2) + (y - gy).powi(2)).sqrt();
+    // Широкое зарево вдоль гор и яркое ядро вокруг диска.
+    let band = ((x - gx) / 4.0).powi(2) + ((y - (H - 0.08)) / 0.5).powi(2);
+    let glow = p.lit
+        * (0.9 * (-gd / 0.07).exp()
+            + 0.35 * (-gd / 0.25).exp()
+            + 1.4 * (-band.sqrt() / 0.06).exp())
+        * (1.0 + 0.3 * p.pulse);
+    c += GLOW * glow;
+    c = mix(c, GLOW * 1.15, p.lit * (1.0 - sstep(0.05, 0.057, gd)));
+
+    // Луна: гаснет, когда разгорается свечение.
+    let (mx, my) = (p.aspect * 0.36, 0.13);
+    let md = ((x - mx).powi(2) + (y - my).powi(2)).sqrt();
+    let moon = 1.0 - 0.65 * p.lit;
+    c += MOON_HALO * (0.4 * moon * (-(md - 0.045).max(0.0) / 0.06).exp());
+    c = mix(c, MOON, moon * (1.0 - sstep(0.039, 0.045, md)));
+
+    // Горы: полупрозрачные, чтобы свечение и закат чуть проступали сквозь них.
+    let xm = x + p.scroll * 0.08;
+    let w = std::f32::consts::TAU / 2.6;
+    let peaks = 0.09 * (w * 4.0 * xm + 0.7).sin().abs().powi(3)
+        + 0.05 * (w * 7.0 * xm + 1.3).sin().abs().powi(4);
+    let ridge = periodic(
+        xm,
+        2.6,
+        &[(1.0, 0.035, 0.2), (3.0, 0.018, 1.1), (6.0, 0.008, 2.0)],
+    );
+    let mount = H - 0.05 - peaks - ridge + 0.04 * p.alt;
+    c = mix(
+        c,
+        pal(p, |q| q.mountain),
+        clamp01((y - mount) / 0.004) * (0.85 - 0.07 * p.lit),
+    );
+
+    // Полоса тумана над лесом.
+    let xh = x + p.scroll * 0.3;
+    let hill = H + 0.005 + 0.06 * p.alt
+        - periodic(
+            xh,
+            1.8,
+            &[(1.0, 0.012, 0.3), (2.0, 0.008, 1.0), (5.0, 0.004, 0.4)],
+        );
+    let mist = pal(p, |q| q.mist) * (1.0 - 0.45 * sstep(hill, hill + 0.12, y));
+    c = mix(c, mist, clamp01((y - hill) / 0.004));
+
+    // Лес и поле: на подъёме под нами проступают круглые верхушки деревьев.
+    let fy = H + 0.08 + 0.1 * p.alt;
+    let xt = x + p.scroll * 0.8;
+    let u = xt / 0.09;
+    let f = 2.0 * fract(u) - 1.0;
+    let blob = (1.0 - f * f).max(0.0).sqrt() * (0.6 + 0.4 * hash1(u.floor() as i32));
+    let tops = (0.012 + 0.06 * p.alt) * blob + 0.006 * (xt * 47.0).sin().abs().powi(3);
+    let ground = pal(p, |q| q.ground) * (0.8 + 0.4 * noise(xt * 30.0, y * 50.0));
+    mix(c, ground, clamp01((y - (fy - tops)) / 0.004))
+}
+
+/// Столбы с проводами проплывают мимо; на подъёме уходят вниз из кадра.
+fn power_line(c: Rgb, x: f32, y: f32, px: &Px, p: &Params) -> Rgb {
+    let period = 1.05;
+    let top = 0.1 + 0.75 * p.alt;
+    let wire = pal(p, |q| q.wire);
+    let u = (x + p.scroll + 0.3) / period;
+    let f = fract(u);
+    let to_pole = f.min(1.0 - f) * period;
+
+    if y > top - 0.012 && to_pole < (px.cell_w * 1.1).max(0.011) {
+        return wire;
+    }
+    let arm = top + 0.016;
+    if to_pole < 0.075 && (y - arm).abs() < px.cell_h * 0.5 {
+        return wire;
+    }
+    let thick = (px.cell_h * 0.5).max(0.004);
+    for i in 0..3 {
+        let wy = arm + 0.004 + i as f32 * 0.02 + 0.075 * 4.0 * f * (1.0 - f);
+        if (y - wy).abs() < thick {
+            return mix(c, wire, 0.85);
         }
-    }
-
-    // Столбы проносятся мимо, провода «плывут» вверх-вниз.
-    if p.bridge < 0.5 {
-        if let Some(w) = power_line(px, x, y, p.scroll * 1.6, 1.3, 0.13, 0.08) {
-            s = w;
-        }
-    } else if let Some(g) = truss(px, x, y, p) {
-        s = g;
-    }
-
-    if p.tunnel > 0.0 {
-        let tc = tunnel(x, y, p);
-        s = Shade {
-            color: mix(s.color, tc, p.tunnel),
-            glyph: if p.tunnel > 0.5 { None } else { s.glyph },
-        };
-    }
-
-    // Блик на стекле и отражение салона (сильнее в тоннеле).
-    let streak = (x * 0.9 + y * 0.6 - p.aspect * 0.1).abs();
-    s.color += Rgb::hex(200, 190, 230) * (0.05 * (-streak / 0.05).exp());
-    s.color += WARM * (0.07 * p.tunnel * (1.0 - sstep(0.0, 0.25, -d)));
-
-    // Капли на стекле срывает ветром наискосок.
-    let k = rain(px, p.t, 1.6, 0.8, 0.12);
-    add_rain(s, k, '/', 0.35)
-}
-
-/// Мост: стальные фермы проносятся перед окном.
-fn truss(px: &Px, x: f32, y: f32, p: &Params) -> Option<Shade> {
-    let (top, bottom, period) = (0.1, 0.86, 0.45);
-    if y < top - 0.01 || y > bottom {
-        return None;
-    }
-    let f = fract((x + p.scroll * 1.4) / period);
-    let yy = (y - top) / (bottom - top);
-    let tol = px.cell_w * 1.1 / period;
-    let steel = |glyph| {
-        Some(Shade {
-            color: Rgb::hex(44, 40, 64) + MOON_HALO * 0.15,
-            glyph: Some(glyph),
-        })
-    };
-    if (y - top).abs() < px.cell_h * 0.6 {
-        return steel('=');
-    }
-    if f < tol * 1.5 {
-        return steel('|');
-    }
-    if (f - yy).abs() < tol {
-        return steel('\\');
-    }
-    if (f - (1.0 - yy)).abs() < tol {
-        return steel('/');
-    }
-    None
-}
-
-/// Насколько близко ближайший фонарь тоннеля (для подсветки стен вагона).
-fn lamp_flash(x: f32, p: &Params) -> f32 {
-    let f = fract((x + p.scroll * 1.6) / p.lamp_period);
-    let dx = (f - 0.5) * p.lamp_period;
-    (-dx.abs() / 0.4).exp()
-}
-
-fn tunnel(x: f32, y: f32, p: &Params) -> Rgb {
-    let xl = x + p.scroll * 1.6;
-    let f = fract(xl / p.lamp_period);
-    let dx = (f - 0.5) * p.lamp_period;
-    // Свет ближайшего фонаря на стенах.
-    let light = (-dx.abs() / 0.45).exp();
-    // Стена смазана движением: шум сильно растянут по горизонтали.
-    let wall = fbm(xl * 1.5, y * 14.0, 3);
-    let mut c = Rgb::hex(22, 18, 26) * (0.4 + 0.8 * wall) + LAMP * (0.22 * light);
-    // Рёбра тюбингов.
-    if fract(xl / 0.22) < 0.12 {
-        c = c * 0.45;
-    }
-    // Сами фонари: вытянутые скоростью полосы, верхний ряд ярче нижнего.
-    for (ly, k) in [(0.2, 1.8), (0.74, 0.7)] {
-        let d = ((dx * 0.12).powi(2) + (y - ly).powi(2)).sqrt();
-        c += LAMP * ((-d / 0.012).exp() * k) + Rgb::hex(255, 230, 180) * ((-d / 0.004).exp() * k);
     }
     c
+}
+
+/// Встречный поезд: тёмный вагон с жёлтыми окнами и красной полосой, впереди фара.
+fn oncoming_train(mut c: Rgb, x: f32, y: f32, p: &Params) -> Rgb {
+    let u = x - p.train;
+    let (roof, bottom) = (0.27, 0.92);
+
+    // Фара светит ещё до того, как поезд въедет в кадр.
+    let hd = (u.powi(2) + (y - 0.7).powi(2)).sqrt();
+    let near = 1.0 - sstep(0.2, 1.5, p.train.abs());
+    c += HEADLIGHT * (near * (1.6 * (-hd / 0.03).exp() + 0.25 * (-hd / 0.2).exp()));
+
+    if !(0.0..TRAIN_LEN).contains(&u) || y < roof || y > bottom {
+        return c;
+    }
+    let car = (u / TRAIN_CAR).floor();
+    let l = u - car * TRAIN_CAR;
+    if car == 0.0 && y < roof + (0.05 - l).max(0.0) * 1.5 {
+        return c; // скошенный нос
+    }
+
+    let mut body = TRAIN_BODY * (1.05 - 0.25 * sstep(roof, bottom, y));
+    if y < roof + 0.012 {
+        body = Rgb::hex(64, 74, 94);
+    }
+    let wl = (l - 0.06) / 0.27;
+    if (0.39..0.52).contains(&y) && wl > 0.0 && fract(wl) < 0.72 && l < TRAIN_CAR - 0.08 {
+        let flicker = 0.9 + 0.1 * noise(u * 40.0, y * 40.0);
+        body = TRAIN_WINDOW * (flicker * (1.0 + 0.15 * p.pulse));
+    }
+    if (0.665..0.678).contains(&y) {
+        body = TRAIN_STRIPE;
+    }
+    if y > 0.84 {
+        body = Rgb::hex(18, 20, 28);
+    }
+    body
+}
+
+/// Дождь: косые полосы, у каждой своя скорость и фаза. Возвращает яркость 0..1.
+fn rain(px: &Px, t: f32) -> f32 {
+    let lane = (px.col as f32 + px.row as f32 * 0.12).floor() as i32;
+    if hash1(lane.wrapping_mul(7) + 3) > 0.3 {
+        return 0.0;
+    }
+    let v = 1.8 * (0.8 + 0.5 * hash1(lane + 99));
+    let s = fract(t * v - px.y * 1.4 + hash1(lane) * 13.0);
+    let len = 0.06;
+    if s < len { 1.0 - s / len } else { 0.0 }
 }
