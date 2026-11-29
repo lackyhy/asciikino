@@ -87,6 +87,9 @@ pub fn play(mut scene: Box<dyn Scene>, mut glyphs: Glyphs, cfg: Settings) -> io:
     let target = Duration::from_secs_f32(1.0 / cfg.fps.max(1.0));
     let mut fps = cfg.fps;
     let mut last = Instant::now();
+    // Расписание кадров: каждый следующий ровно через `target` после предыдущего,
+    // а не «через target после того, как проснулись». Так опоздания таймера не копятся.
+    let mut deadline = Instant::now();
 
     loop {
         let now = Instant::now();
@@ -112,7 +115,11 @@ pub fn play(mut scene: Box<dyn Scene>, mut glyphs: Glyphs, cfg: Settings) -> io:
         enc.draw(&mut out, &frame, &glyphs, tick, zoom, status.as_deref())?;
 
         // Ждём до следующего кадра, заодно слушая клавиатуру.
-        let deadline = now + target;
+        deadline += target;
+        if deadline < Instant::now() {
+            // Не успели (медленный терминал): не пытаемся догонять пачкой кадров.
+            deadline = Instant::now();
+        }
         loop {
             let left = deadline.saturating_duration_since(Instant::now());
             if !event::poll(left)? {

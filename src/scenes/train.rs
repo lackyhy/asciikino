@@ -23,10 +23,10 @@ const DROP: f32 = 9.0;
 
 /// Линия горизонта (подножие гор).
 const H: f32 = 0.62;
-/// Окно: центр по вертикали, половина высоты, радиус углов.
+/// Окно занимает весь экран, рама толщиной ровно в одну клетку.
 const WIN_CY: f32 = 0.5;
-const WIN_HALF_H: f32 = 0.45;
-const WIN_R: f32 = 0.05;
+/// Радиус скругления углов окна в высотах клетки.
+const WIN_R_CELLS: f32 = 2.5;
 
 /// Две палитры: «тишина» до дропа и «свет» после. Между ними плавный переход.
 struct Palette {
@@ -190,7 +190,10 @@ impl Scene for NightTrain {
 
 fn shade(px: &Px, p: &Params) -> Shade {
     let (x, y) = (px.x, px.y);
-    let d = sd_round_box(x, y - WIN_CY, p.aspect * 0.5 - 0.05, WIN_HALF_H, WIN_R);
+    // Рама в одну клетку при любом размере терминала: границы окна считаем в клетках.
+    let half_w = p.aspect * 0.5 - px.cell_w;
+    let half_h = 0.5 - px.cell_h;
+    let d = sd_round_box(x, y - WIN_CY, half_w, half_h, px.cell_h * WIN_R_CELLS);
 
     // Стена вагона вокруг окна, тоже «из текста».
     if d > 0.0 {
@@ -213,7 +216,7 @@ fn shade(px: &Px, p: &Params) -> Shade {
     c = c * (1.0 + 0.12 * p.pulse);
 
     // Тень от рамы по краю стекла.
-    let lip = 1.0 - sstep(-0.014, 0.0, d);
+    let lip = 1.0 - sstep(-px.cell_w * 1.5, 0.0, d);
     Shade::color(c * lip.max(0.35))
 }
 

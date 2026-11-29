@@ -41,7 +41,7 @@ impl Drop for TerminalGuard {
 #[inline]
 fn tone(color: Rgb) -> (f32, [u8; 3]) {
     let c = color.clamp01();
-    let level = clamp01(c.luma().powf(0.65) * 1.4);
+    let level = clamp01(c.luma().powf(0.65) * 1.2);
     // Редкий символ сам по себе выглядит темнее, поэтому цвет немного подтягиваем,
     // но не до конца: контраст между тенями и светом должен остаться.
     let m = c.max_channel().max(1e-4);
@@ -141,7 +141,9 @@ impl Encoder {
                 } else {
                     self.cells[row * cols + col]
                 };
-                if ch != ' ' && last != Some(rgb) {
+                // Почти одинаковый цвет на мелком символе глазом не отличить,
+                // а лишняя escape-последовательность стоит ~19 байт на клетку.
+                if ch != ' ' && !last.is_some_and(|l| close(l, rgb)) {
                     push_color(b, rgb);
                     last = Some(rgb);
                 }
@@ -156,6 +158,16 @@ impl Encoder {
         out.write_all(b)?;
         out.flush()
     }
+}
+
+/// Насколько цвет может отличаться от уже включённого, чтобы не переключать его заново.
+const COLOR_TOLERANCE: u8 = 6;
+
+#[inline]
+fn close(a: [u8; 3], b: [u8; 3]) -> bool {
+    a.iter()
+        .zip(b)
+        .all(|(&x, y)| x.abs_diff(y) <= COLOR_TOLERANCE)
 }
 
 fn push_color(b: &mut Vec<u8>, [r, g, bl]: [u8; 3]) {
