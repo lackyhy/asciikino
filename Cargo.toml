@@ -1,0 +1,22 @@
+[package]
+name = "asciikino"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Процедурное ASCII-кино в терминале: каждый кадр считается из формул и рисуется буквами"
+license = "MIT"
+readme = "README.md"
+keywords = ["ascii-art", "terminal", "generative-art", "demoscene", "animation"]
+categories = ["command-line-utilities", "graphics"]
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+crossterm = "0.29"
+rayon = "1"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
