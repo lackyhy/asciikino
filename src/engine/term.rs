@@ -42,7 +42,7 @@ impl Drop for TerminalGuard {
     }
 }
 
-type Rgb8 = [u8; 3];
+pub type Rgb8 = [u8; 3];
 const BLACK: Rgb8 = [0; 3];
 
 #[inline]

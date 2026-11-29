@@ -73,6 +73,19 @@ struct Cli {
     #[arg(long)]
     no_backdrop: bool,
 
+    /// Записать сцену в mp4 (в HD-пикселях): --mp 30 запишет 30 секунд.
+    /// Без числа запишет один полный круг сцены.
+    #[arg(long, value_name = "СЕКУНДЫ", num_args = 0..=1, default_missing_value = "0")]
+    mp: Option<f32>,
+
+    /// Куда сохранить видео (по умолчанию <сцена>.mp4)
+    #[arg(long, short = 'o', value_name = "ФАЙЛ")]
+    out: Option<std::path::PathBuf>,
+
+    /// Размер видео, например 1920x1080 или 1080x1920 для вертикального
+    #[arg(long, value_name = "WxH", default_value = "1920x1080")]
+    size: String,
+
     /// Напечатать один кадр (момент --at) размером COLSxROWS и выйти
     #[arg(long, value_name = "COLSxROWS")]
     snapshot: Option<String>,
@@ -157,7 +170,36 @@ fn main() -> ExitCode {
     glyphs.jitter = scene.jitter();
     glyphs.backdrop = !cli.no_backdrop;
 
-    let result = if let Some(n) = cli.bench {
+    let result = if let Some(secs) = cli.mp {
+        let Some(size) = parse_size(&cli.size).filter(|(w, h)| *w >= 64 && *h >= 64) else {
+            eprintln!("Размер видео нужно указать как WxH, например 1920x1080");
+            return ExitCode::FAILURE;
+        };
+        let seconds = if secs > 0.0 { secs } else { scene.duration() };
+        let name = id.rsplit('/').next().unwrap_or(id);
+        let out = cli
+            .out
+            .clone()
+            .unwrap_or_else(|| std::path::PathBuf::from(format!("{name}.mp4")));
+        eprintln!(
+            "asciikino › {}: запись {seconds:.1} с в {}",
+            scene.title(),
+            out.display()
+        );
+        engine::record::record(
+            scene,
+            &glyphs,
+            &engine::record::RecordSettings {
+                out: &out,
+                seconds,
+                fps: cli.fps.clamp(1.0, 120.0),
+                size,
+                start: cli.at,
+                bpm: cli.bpm,
+                endless: cli.endless > 0,
+            },
+        )
+    } else if let Some(n) = cli.bench {
         player::bench(scene, &glyphs, (216, 90), n.max(1), cli.hd);
         Ok(())
     } else if let Some(size) = cli.snapshot.as_deref() {

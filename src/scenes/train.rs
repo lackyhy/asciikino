@@ -10,6 +10,9 @@
 //!   17.0 – 20.0  спуск обратно
 //!   22.3 – 24.0  камера влетает в буквы, и цикл начинается заново
 //!
+//! С флагом `-r` поездка бесконечная: без интро и финала, небо светлеет и гаснет,
+//! вагон поднимается над лесом и опускается, встречный поезд раз в 31 секунду.
+//!
 //! Экранные координаты: `y` от 0 (верх) до 1 (низ), `x` от центра, единицы одинаковые по осям.
 
 use super::{Ctx, Scene};
@@ -156,6 +159,9 @@ impl Scene for NightTrain {
     }
 
     fn caption(&self, ctx: &Ctx) -> &'static str {
+        if ctx.endless {
+            return "бесконечно · в пути";
+        }
         match ctx.t {
             t if t < 1.7 => "из букв",
             t if t < DROP - 0.1 => "тишина",
@@ -170,6 +176,11 @@ impl Scene for NightTrain {
     }
 
     fn render(&mut self, frame: &mut Frame, ctx: &Ctx) {
+        if ctx.endless {
+            let p = endless_params(ctx, frame.aspect());
+            frame.shade(|px| shade(px, &p));
+            return;
+        }
         let t = ctx.t;
         let up = sstep(11.0, 12.2, t) - sstep(12.8, 14.0, t);
         let down = sstep(17.0, 18.2, t) - sstep(18.8, 20.0, t);
@@ -185,6 +196,30 @@ impl Scene for NightTrain {
             train: aspect * 0.5 + 0.2 - (t - TRAIN_START) * TRAIN_SPEED,
         };
         frame.shade(|px| shade(px, &p));
+    }
+}
+
+/// Бесконечная поездка: без начала и конца. Всё считается по непрерывным часам,
+/// поэтому ничего не обрывается: небо медленно светлеет и гаснет (минута),
+/// вагон плавно поднимается над лесом и опускается (45 с),
+/// встречный поезд проносится раз в 31 секунду.
+fn endless_params(ctx: &Ctx, aspect: f32) -> Params {
+    use std::f32::consts::TAU;
+    let c = ctx.clock;
+    let wave = |period: f32| 0.5 - 0.5 * (c * TAU / period).cos();
+    let alt = sstep(0.25, 0.85, wave(45.0));
+    // Крен по направлению движения: вверх при подъёме, вниз при спуске.
+    let climb = (c * TAU / 45.0).sin() * (1.0 - (2.0 * alt - 1.0).powi(2));
+    let since_train = c.rem_euclid(31.0);
+    Params {
+        t: c,
+        pulse: 0.7 * (-(c.rem_euclid(ctx.beat())) / 0.16).exp(),
+        aspect,
+        lit: sstep(0.15, 0.85, wave(60.0)),
+        alt,
+        tilt: 5.0_f32.to_radians() * climb,
+        scroll: 0.9 * c,
+        train: aspect * 0.5 + 2.0 - since_train * TRAIN_SPEED,
     }
 }
 

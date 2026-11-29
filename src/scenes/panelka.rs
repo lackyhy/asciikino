@@ -10,6 +10,8 @@
 //!   16.0 – 30.0  по нашему парапету проходит кошка, садится и машет хвостом
 //!   30.3 – 32.0  камера влетает в буквы, цикл замыкается
 //!
+//! С флагом `-r`: вечный золотой час, кошка сидит и машет хвостом, голуби пролетают сами.
+//!
 //! Слева крупно бетонная лифтовая будка с граффити, ржавыми перилами,
 //! тарелками и антеннами. Всё, что смотрит на солнце, подсвечено по краю.
 //! Экранные координаты: `y` от 0 (верх) до 1 (низ), `x` от центра, единицы одинаковые по осям.
@@ -64,6 +66,8 @@ struct Params {
     lit: f32,
     /// Кошка: положение, фаза шага, насколько села, взмах хвоста.
     cat: (f32, f32, f32, f32),
+    /// Стая голубей: 0..1 пролёт через кадр, вне этого диапазона стаи нет.
+    flock: f32,
 }
 
 pub struct Panelka;
@@ -100,6 +104,9 @@ impl Scene for Panelka {
     }
 
     fn caption(&self, ctx: &Ctx) -> &'static str {
+        if ctx.endless {
+            return "бесконечно · золотой час";
+        }
         match ctx.t {
             t if t < 1.7 => "из букв",
             t if t < 8.0 => "золотой час",
@@ -111,9 +118,27 @@ impl Scene for Panelka {
     }
 
     fn render(&mut self, frame: &mut Frame, ctx: &Ctx) {
-        let t = ctx.t;
         let aspect = frame.aspect();
         let right = aspect * 0.5;
+        if ctx.endless {
+            // Без начала и конца: вечный золотой час. Кошка сидит на парапете
+            // и машет хвостом, стая голубей пролетает раз в 22 секунды.
+            let c = ctx.clock;
+            let p = Params {
+                t: c,
+                pulse: ctx.pulse(),
+                left: -right,
+                right,
+                dusk: 0.3,
+                sun: (0.14, 0.6),
+                lit: 0.14,
+                cat: (0.16, 0.0, 1.0, (c * 2.2).sin()),
+                flock: c.rem_euclid(22.0) / 8.0,
+            };
+            frame.shade(|px| shade(px, &p));
+            return;
+        }
+        let t = ctx.t;
         // Кошка идёт справа налево по парапету, потом садится.
         let walk = clamp01((t - 16.0) / 8.0);
         let cat_x = lerp(right + 0.12, 0.16, walk * walk * (3.0 - 2.0 * walk));
@@ -126,6 +151,7 @@ impl Scene for Panelka {
             sun: (0.14, lerp(0.5, 0.76, sstep(0.0, 29.0, t))),
             lit: 0.04 + 0.42 * sstep(12.0, 28.0, t),
             cat: (cat_x, t * 7.0, sstep(23.6, 24.6, t), (t * 2.2).sin()),
+            flock: (t - 8.0) / 8.0,
         };
         frame.shade(|px| shade(px, &p));
     }
@@ -270,7 +296,7 @@ fn wires(mut c: Rgb, x: f32, y: f32, px: &Px, p: &Params) -> Rgb {
 
 /// Стая голубей: машут крыльями и летят слева направо.
 fn birds(mut c: Rgb, x: f32, y: f32, p: &Params) -> Rgb {
-    let k = (p.t - 8.0) / 8.0;
+    let k = p.flock;
     if !(0.0..1.0).contains(&k) {
         return c;
     }

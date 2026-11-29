@@ -10,6 +10,8 @@
 //!   12.0 – 19.0  одна большая дыра «звенит», бьёт джет, расходятся гравитационные волны
 //!   19.0 – 20.0  затемнение
 //!
+//! С флагом `-r` дыры кружат вечно и не сливаются: без начала и конца.
+//!
 //! Экранные координаты: `y` от 0 (верх) до 1 (низ), `x` от центра, единицы одинаковые по осям.
 
 use super::common::{heat, starfield};
@@ -84,6 +86,9 @@ impl Scene for Merger {
     }
 
     fn caption(&self, ctx: &Ctx) -> &'static str {
+        if ctx.endless {
+            return "бесконечно · танец двух дыр · 36 + 29 масс Солнца";
+        }
         match ctx.t {
             t if t < 10.5 => "спираль · 36 + 29 масс Солнца",
             t if t < MERGE => "кольца",
@@ -93,6 +98,11 @@ impl Scene for Merger {
     }
 
     fn render(&mut self, frame: &mut Frame, ctx: &Ctx) {
+        if ctx.endless {
+            let p = endless_params(ctx);
+            frame.shade(|px| shade(px, &p));
+            return;
+        }
         let t = ctx.t;
         let mut holes = [None, None];
         if t < MERGE {
@@ -144,6 +154,40 @@ impl Scene for Merger {
             pulse: ctx.pulse(),
         };
         frame.shade(|px| shade(px, &p));
+    }
+}
+
+/// Бесконечный танец: две дыры вечно кружат друг вокруг друга, не сливаясь.
+/// Расстояние между ними медленно «дышит», общий диск вращается.
+fn endless_params(ctx: &Ctx) -> Params {
+    use std::f32::consts::TAU;
+    let c = ctx.clock;
+    let a = 0.3 + 0.035 * (c * TAU / 30.0).sin();
+    let phase = -c * 0.75;
+    let (co, si) = (phase.cos(), phase.sin());
+    let total = M1 + M2;
+    let mut holes = [None, None];
+    for (i, (m, sign)) in [(M1, -1.0), (M2, 1.0)].into_iter().enumerate() {
+        let arm = a * (total - m) / total * sign;
+        holes[i] = Some(Hole {
+            x: arm * co,
+            y: 0.5 + arm * si * 0.45,
+            r: 0.065 * (m / M1).sqrt(),
+            disk: 1.0,
+            tilt: 0.36,
+            spin: c * 1.5,
+        });
+    }
+    Params {
+        t: c,
+        fade: 1.0,
+        holes,
+        flash: 0.0,
+        after: 0.0,
+        circum_spin: c * 0.12,
+        pulse: ctx.pulse(),
+        boom: -1.0,
+        shake: (0.0, 0.0),
     }
 }
 

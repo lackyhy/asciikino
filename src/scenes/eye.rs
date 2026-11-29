@@ -10,6 +10,8 @@
 //!   18.8 – 28.3  сердце растёт и бьётся «тук-тук», вокруг мерцают искры
 //!   28.3 – 29.0  затемнение
 //!
+//! С флагом `-r` глаз просто живёт: смотрит по сторонам и моргает без начала и конца.
+//!
 //! Экранные координаты: `y` от 0 (верх) до 1 (низ), `x` от центра, единицы одинаковые по осям.
 
 use super::common::{rotate, sparkle, stroke};
@@ -93,6 +95,9 @@ impl Scene for Eye {
     }
 
     fn caption(&self, ctx: &Ctx) -> &'static str {
+        if ctx.endless {
+            return "бесконечно · смотрит";
+        }
         match ctx.t {
             t if t < 1.5 => "спит",
             t if t < 3.0 => "просыпается",
@@ -104,6 +109,11 @@ impl Scene for Eye {
     }
 
     fn render(&mut self, frame: &mut Frame, ctx: &Ctx) {
+        if ctx.endless {
+            let p = endless_params(ctx, frame.aspect());
+            frame.shade(|px| shade(px, &p));
+            return;
+        }
         let t = ctx.t;
         let mut open = sstep(1.5, 3.0, t);
         for b in BLINKS {
@@ -137,6 +147,49 @@ impl Scene for Eye {
             lashes: build_lashes(open),
         };
         frame.shade(|px| shade(px, &p));
+    }
+}
+
+/// Бесконечно: глаз открыт и живёт сам по себе. Взгляд перепрыгивает в случайные
+/// точки примерно раз в две секунды, глаз моргает в случайные моменты,
+/// зрачок слегка дышит. Без пробуждения и без ныряния в зрачок.
+fn endless_params(ctx: &Ctx, aspect: f32) -> Params {
+    const LOOK: f32 = 2.1;
+    const BLINK: f32 = 4.7;
+    let c = ctx.clock;
+    let target = |n: i32| -> (f32, f32) {
+        // Иногда взгляд возвращается в центр.
+        if hash1(n * 3 + 1) < 0.25 {
+            return (0.0, 0.0);
+        }
+        ((hash1(n * 3) - 0.5) * 0.28, (hash1(n * 3 + 2) - 0.5) * 0.05)
+    };
+    let n = (c / LOOK).floor() as i32;
+    let jump = sstep(0.0, 0.12, c - n as f32 * LOOK);
+    let (a, b) = (target(n - 1), target(n));
+    let gaze = (lerp(a.0, b.0, jump), lerp(a.1, b.1, jump));
+
+    // Моргание: в каждом отрезке по 4.7 с одно, в случайный момент (иногда пропускает).
+    let m = (c / BLINK).floor() as i32;
+    let at = m as f32 * BLINK + 0.5 + 3.5 * hash1(m * 5 + 11);
+    let blink = if hash1(m * 5 + 12) > 0.15 {
+        sstep(at, at + 0.12, c) - sstep(at + 0.16, at + 0.36, c)
+    } else {
+        0.0
+    };
+    let open = 1.0 - blink;
+    let iris = (gaze.0, EYE_CY - 0.012 + gaze.1);
+    Params {
+        t: c,
+        fade: 1.0,
+        open,
+        iris,
+        pupil: 0.05 + 0.006 * (c * 0.7).sin(),
+        zoom: (aspect * 0.7 / (2.0 * EYE_W)).clamp(0.9, 1.7),
+        cam: (0.0, 0.47),
+        heart: 0.05,
+        beat: 0.0,
+        lashes: build_lashes(open),
     }
 }
 

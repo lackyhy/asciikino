@@ -11,6 +11,9 @@
 //!   19.0 – 23.0  камера отъезжает, оболочка тускнеет
 //!   23.0 – 25.0  остаётся только пульсирующая нейтронная звезда среди звёзд
 //!
+//! С флагом `-r` показывается вечный остаток: радужная оболочка дышит и переливается,
+//! пульсар крутит луч, без начала и конца.
+//!
 //! Экранные координаты: `y` от 0 (верх) до 1 (низ), `x` от центра, единицы одинаковые по осям.
 
 use super::common::{heat, hue, rotate, starfield};
@@ -76,6 +79,9 @@ impl Scene for Supernova {
     }
 
     fn caption(&self, ctx: &Ctx) -> &'static str {
+        if ctx.endless {
+            return "бесконечно · остаток и пульсар";
+        }
         match ctx.t {
             t if t < 1.5 => "звезда",
             t if t < 10.0 => "красный гигант",
@@ -88,6 +94,26 @@ impl Scene for Supernova {
     }
 
     fn render(&mut self, frame: &mut Frame, ctx: &Ctx) {
+        if ctx.endless {
+            // Без начала и конца: вечный остаток взрыва. Оболочка не разлетается,
+            // а «дышит» и переливается, пульсар крутит свой луч.
+            use std::f32::consts::TAU;
+            let since = 2.0 + ctx.clock;
+            let p = Params {
+                t: BANG + since,
+                fade: 1.0,
+                star: 0.0,
+                unstable: 0.0,
+                flash: 0.0,
+                shell: 0.78 + 0.035 * (ctx.clock * TAU / 17.0).sin(),
+                shell_glow: 1.0,
+                zoom_out: 1.25,
+                beam: 0.1 + since * 0.33,
+                pulse: ctx.pulse(),
+            };
+            frame.shade(|px| shade(px, &p));
+            return;
+        }
         let t = ctx.t;
         let grow = sstep(1.0, 10.5, t).powf(0.8);
         let collapse = sstep(11.2, 11.7, t);
