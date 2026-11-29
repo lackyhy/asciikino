@@ -30,6 +30,9 @@ struct Cli {
     /// Сцена для показа (список: `asciikino list`)
     scene: Option<String>,
 
+    /// Видеофайл для `asciikino play <файл>`
+    input: Option<std::path::PathBuf>,
+
     /// Целевая частота кадров
     #[arg(long, default_value_t = 60.0)]
     fps: f32,
@@ -46,9 +49,9 @@ struct Cli {
     #[arg(long, default_value_t = 0.0)]
     at: f32,
 
-    /// Какими символами рисовать
-    #[arg(long, value_enum, default_value_t = GlyphMode::Ramp)]
-    glyphs: GlyphMode,
+    /// Какими символами рисовать (по умолчанию: как задумано в сцене)
+    #[arg(long, value_enum)]
+    glyphs: Option<GlyphMode>,
 
     /// Не показывать строку статуса
     #[arg(long)]
@@ -73,7 +76,12 @@ fn print_catalog() {
     for s in scenes::CATALOG {
         println!("  {:<10} {}: {}", s.id, s.title, s.about);
     }
-    println!("\nЗапуск:  asciikino <сцена>      например: asciikino train");
+    println!(
+        "  {:<10} ASCII-кинотеатр: любое видео в символах (нужен ffmpeg)",
+        "play"
+    );
+    println!("\nЗапуск:  asciikino <сцена>         например: asciikino train");
+    println!("Видео:   asciikino play <файл>    например: asciikino play clip.mp4");
     println!("Помощь:  asciikino --help");
 }
 
@@ -90,16 +98,31 @@ fn main() -> ExitCode {
         print_catalog();
         return ExitCode::SUCCESS;
     };
-    let Some(entry) = scenes::find(id) else {
+    let scene: Box<dyn scenes::Scene> = if id == "play" {
+        let Some(path) = cli.input.as_deref() else {
+            eprintln!("Укажи видеофайл: asciikino play <файл>");
+            return ExitCode::FAILURE;
+        };
+        match scenes::video::Video::open(path) {
+            Ok(v) => Box::new(v),
+            Err(e) => {
+                eprintln!("{e}");
+                return ExitCode::FAILURE;
+            }
+        }
+    } else if let Some(entry) = scenes::find(id) {
+        (entry.make)()
+    } else {
         eprintln!("Нет сцены «{id}». Доступные сцены:");
         for s in scenes::CATALOG {
             eprintln!("  {:<10} {}", s.id, s.title);
         }
+        eprintln!("  {:<10} ASCII-кинотеатр: asciikino play <файл>", "play");
         return ExitCode::FAILURE;
     };
 
-    let scene = (entry.make)();
-    let mut glyphs = Glyphs::new(cli.glyphs, scene.source());
+    let mode = cli.glyphs.unwrap_or_else(|| scene.glyph_mode());
+    let mut glyphs = Glyphs::new(mode, scene.source());
     glyphs.jitter = scene.jitter();
 
     let result = if let Some(n) = cli.bench {

@@ -5,8 +5,14 @@
 //! 2. добавь его в [`CATALOG`].
 
 use crate::engine::frame::Frame;
+use crate::engine::glyphs::GlyphMode;
 
+mod common;
+pub mod eye;
+pub mod merger;
+pub mod supernova;
 pub mod train;
+pub mod video;
 
 /// Всё, что сцена знает о текущем моменте.
 #[derive(Clone, Copy, Debug)]
@@ -24,7 +30,6 @@ impl Ctx {
     }
 
     /// Импульс в такт: 1 в момент удара, экспоненциально гаснет до следующего.
-    #[allow(dead_code)] // общий помощник для сцен со своим ритмом
     pub fn pulse(&self) -> f32 {
         (-(self.t % self.beat()) / 0.16).exp()
     }
@@ -51,6 +56,10 @@ pub trait Scene: Send {
     fn zoom_center(&self, _ctx: &Ctx) -> (f32, f32) {
         (0.5, 0.5)
     }
+    /// Какими символами сцена рисуется по умолчанию (флаг `--glyphs` важнее).
+    fn glyph_mode(&self) -> GlyphMode {
+        GlyphMode::Ramp
+    }
     /// Разброс символов (см. [`crate::engine::glyphs::Glyphs::jitter`]).
     fn jitter(&self) -> f32 {
         0.06
@@ -68,12 +77,32 @@ pub struct SceneEntry {
     pub make: fn() -> Box<dyn Scene>,
 }
 
-pub const CATALOG: &[SceneEntry] = &[SceneEntry {
-    id: "train",
-    title: "Ночной поезд",
-    about: "Вид из окна вагона: ночь, дождь, ЛЭП, встречный поезд на дропе и подъём над лесом",
-    make: || Box::new(train::NightTrain),
-}];
+pub const CATALOG: &[SceneEntry] = &[
+    SceneEntry {
+        id: "train",
+        title: "Ночной поезд",
+        about: "Вид из окна вагона: ночь, дождь, ЛЭП, встречный поезд на дропе и подъём над лесом",
+        make: || Box::new(train::NightTrain),
+    },
+    SceneEntry {
+        id: "merger",
+        title: "Слияние чёрных дыр",
+        about: "Две дыры в 36 и 29 масс Солнца сходятся по спирали, вспышка, джет и гравитационные волны",
+        make: || Box::new(merger::Merger),
+    },
+    SceneEntry {
+        id: "supernova",
+        title: "Сверхновая",
+        about: "Красный гигант раздувается, коллапсирует и взрывается; рисуется символами своего же кода",
+        make: || Box::new(supernova::Supernova),
+    },
+    SceneEntry {
+        id: "eye",
+        title: "Глаз",
+        about: "Глаз просыпается и оглядывается, а потом камера ныряет в зрачок, где бьётся сердце",
+        make: || Box::new(eye::Eye),
+    },
+];
 
 pub fn find(id: &str) -> Option<&'static SceneEntry> {
     CATALOG.iter().find(|s| s.id == id)
