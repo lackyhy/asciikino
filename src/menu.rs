@@ -1,7 +1,7 @@
 //! Главное меню: логотип, список сцен и живое превью выбранной.
 //!
 //! ```text
-//!   a s c i i k i n o        ← логотип: каждая большая буква собрана из своих маленьких
+//!   █▀█ █▀ █▀▀ █ █ █▄▀ █ █▄ █ █▀█   ← логотип из блоков с тенью и переливом цвета
 //!   процедурное ASCII-кино в терминале
 //!
 //!   ▶ 1  Ночной поезд     ╭──────────── превью ────────────╮
@@ -13,7 +13,6 @@
 //!   ↑↓ выбор · Enter смотреть · h превью · q выход
 //! ```
 
-use crate::engine::font;
 use crate::engine::frame::Frame;
 use crate::engine::glyphs::{GlyphMode, Glyphs};
 use crate::engine::math::{Rgb, clamp01, hash2, mix};
@@ -169,35 +168,134 @@ fn logo_color(u: f32, t: f32) -> [u8; 3] {
     [q(col.r), q(col.g), q(col.b)]
 }
 
-/// Логотип: каждая большая буква нарисована по растру шрифта своими маленькими копиями.
-/// Возвращает высоту в строках.
-fn draw_logo(s: &mut Screen, y: usize, t: f32) -> usize {
-    const TOP: usize = 2; // в растре сверху пусто
-    const ROWS: usize = (font::H - TOP) / 2;
-    let w = LOGO.len() * font::W;
-    let x0 = s.cols.saturating_sub(w) / 2;
-    for (k, ch) in LOGO.chars().enumerate() {
-        for cy in 0..ROWS {
-            for cx in 0..font::W {
-                let py = TOP + cy * 2;
-                if font::ink(ch, cx, py) || font::ink(ch, cx, py + 1) {
-                    let x = k * font::W + cx;
-                    let fg = logo_color(x as f32 / w as f32, t);
-                    s.set(
-                        x0 + x,
-                        y + cy,
-                        Cell {
-                            ch,
-                            fg,
-                            bg: None,
-                            bold: true,
-                        },
-                    );
-                }
-            }
+/// Буквы логотипа: крупные блоки `█` с тенью из рамочных символов.
+const LOGO_LETTERS: [(char, [&str; 6]); 6] = [
+    (
+        'A',
+        [
+            " █████╗ ",
+            "██╔══██╗",
+            "███████║",
+            "██╔══██║",
+            "██║  ██║",
+            "╚═╝  ╚═╝",
+        ],
+    ),
+    (
+        'S',
+        [
+            "███████╗",
+            "██╔════╝",
+            "███████╗",
+            "╚════██║",
+            "███████║",
+            "╚══════╝",
+        ],
+    ),
+    (
+        'C',
+        [
+            " ██████╗",
+            "██╔════╝",
+            "██║     ",
+            "██║     ",
+            "╚██████╗",
+            " ╚═════╝",
+        ],
+    ),
+    (
+        'I',
+        [
+            "██╗", //
+            "██║",
+            "██║",
+            "██║",
+            "██║",
+            "╚═╝",
+        ],
+    ),
+    (
+        'K',
+        [
+            "██╗  ██╗",
+            "██║ ██╔╝",
+            "█████╔╝ ",
+            "██╔═██╗ ",
+            "██║  ██╗",
+            "╚═╝  ╚═╝",
+        ],
+    ),
+    (
+        'N',
+        [
+            "███╗   ██╗",
+            "████╗  ██║",
+            "██╔██╗ ██║",
+            "██║╚██╗██║",
+            "██║ ╚████║",
+            "╚═╝  ╚═══╝",
+        ],
+    ),
+];
+
+const LOGO_O: [&str; 6] = [
+    " ██████╗ ",
+    "██╔═══██╗",
+    "██║   ██║",
+    "██║   ██║",
+    "╚██████╔╝",
+    " ╚═════╝ ",
+];
+
+/// Строки логотипа «ASCIIKINO», собранные из букв.
+fn logo_rows() -> [String; 6] {
+    let glyph = |c: char| -> [&str; 6] {
+        if c == 'O' {
+            return LOGO_O;
+        }
+        LOGO_LETTERS
+            .iter()
+            .find(|(l, _)| *l == c)
+            .map_or([""; 6], |(_, rows)| *rows)
+    };
+    let mut rows: [String; 6] = Default::default();
+    for c in LOGO.to_uppercase().chars() {
+        for (i, row) in glyph(c).iter().enumerate() {
+            rows[i].push_str(row);
         }
     }
-    ROWS
+    rows
+}
+
+/// Логотип: блоки светятся переливом, тень приглушённая. Возвращает высоту в строках.
+fn draw_logo(s: &mut Screen, y: usize, t: f32) -> usize {
+    let rows = logo_rows();
+    let w = rows[0].chars().count();
+    let x0 = s.cols.saturating_sub(w) / 2;
+    for (dy, row) in rows.iter().enumerate() {
+        for (dx, ch) in row.chars().enumerate() {
+            if ch == ' ' {
+                continue;
+            }
+            let u = dx as f32 / w as f32 + dy as f32 * 0.01;
+            let mut fg = logo_color(u, t);
+            if ch != '█' {
+                // Тень: тот же цвет, но тёмный.
+                fg = fg.map(|v| (v as f32 * 0.38) as u8);
+            }
+            s.set(
+                x0 + dx,
+                y + dy,
+                Cell {
+                    ch,
+                    fg,
+                    bg: None,
+                    bold: ch == '█',
+                },
+            );
+        }
+    }
+    rows.len()
 }
 
 struct Preview {
@@ -402,7 +500,7 @@ impl Menu {
         }
 
         // Шапка.
-        let big = cols >= 80 && rows >= 28;
+        let big = cols >= 70 && rows >= 26;
         let mut y = 1;
         if big {
             y += draw_logo(&mut s, y, self.t);
@@ -419,8 +517,10 @@ impl Menu {
 
         // Список слева.
         let list_w = if cols >= 90 { 26 } else { 22 };
+        // Если пунктов много, а окно низкое, идём через строку не всегда, а по одной.
+        let gap = if y + 1 + self.items.len() * 2 <= footer { 2 } else { 1 };
         for (i, item) in self.items.iter().enumerate() {
-            let iy = y + 1 + i * 2;
+            let iy = y + 1 + i * gap;
             if iy >= footer {
                 break;
             }
@@ -456,7 +556,7 @@ impl Menu {
             self.draw_preview(&mut s, (px + 1, y + 1), (iw, ih));
             self.draw_about(&mut s, px + 1, y + ph, pw - 2, item);
         } else {
-            self.draw_about(&mut s, 2, y + 2 + self.items.len() * 2, cols - 4, item);
+            self.draw_about(&mut s, 2, y + 2 + self.items.len() * gap, cols - 4, item);
         }
 
         // Подвал: ввод пути, ошибка или подсказка по клавишам.
@@ -597,6 +697,17 @@ mod tests {
         let lines = wrap("раз два три четыре пять шесть", 10);
         assert!(lines.iter().all(|l| l.chars().count() <= 10));
         assert_eq!(lines.join(" "), "раз два три четыре пять шесть");
+    }
+
+    #[test]
+    fn logo_rows_have_equal_width() {
+        let rows = logo_rows();
+        let w = rows[0].chars().count();
+        assert_eq!(w, 60);
+        assert!(rows.iter().all(|r| r.chars().count() == w));
+        for r in &rows {
+            println!("{r}");
+        }
     }
 
     #[test]

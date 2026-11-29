@@ -35,8 +35,12 @@ struct Decoder {
 }
 
 impl Decoder {
-    fn start(path: &Path, at: f32, w: usize, h: usize) -> io::Result<Self> {
-        let filter = format!("fps={DECODE_FPS},scale={w}:{h}:flags=area,format=rgb24");
+    fn start(path: &Path, at: f32, w: usize, h: usize, crop: Option<&str>) -> io::Result<Self> {
+        // Обрезаем чёрные поля, уменьшаем с усреднением (чётче, чем по ближайшему пикселю)
+        // и чуть подтягиваем резкость: в маленькой сетке детали иначе тонут.
+        let crop = crop.map(|c| format!("crop={c},")).unwrap_or_default();
+        let filter =
+            format!("{crop}fps={DECODE_FPS},scale={w}:{h}:flags=area,unsharp=3:3:0.6,format=rgb24");
         let mut child = Command::new("ffmpeg")
             .args(["-nostdin", "-v", "error", "-ss", &format!("{at:.3}"), "-i"])
             .arg(path)
@@ -78,6 +82,8 @@ impl Drop for Decoder {
 
 pub struct Video {
     path: PathBuf,
+    /// Обрезка чёрных полей для ffmpeg (`w:h:x:y`), если они есть.
+    crop: Option<String>,
     title: &'static str,
     duration: f32,
     aspect: f32,
@@ -113,12 +119,19 @@ impl Video {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
+        let duration = field("duration").filter(|d| *d > 0.1).unwrap_or(60.0);
+        let crop = detect_crop(path, duration, (w, h));
+        let crop_size = crop.as_deref().and_then(|c| {
+            let mut it = c.split(':').map(|v| v.parse::<f32>().ok());
+            Some((it.next()??, it.next()??))
+        });
         Ok(Self {
             path: path.to_path_buf(),
             // Название живёт всю программу, утечка одной строки здесь честнее, чем 'static-костыли.
             title: Box::leak(format!("Видео: {name}").into_boxed_str()),
-            duration: field("duration").filter(|d| *d > 0.1).unwrap_or(60.0),
-            aspect: w / h,
+            duration,
+            aspect: crop_size.map_or(w / h, |(cw, ch)| cw / ch),
+            crop,
             dec: None,
             pixels: Vec::new(),
             size: (0, 0),
@@ -137,6 +150,39 @@ impl Video {
         };
         ((w.round() as usize).max(1), (h.round() as usize).max(1))
     }
+}
+
+/// Найти чёрные поля (letterbox): ffmpeg смотрит несколько кадров из середины ролика.
+/// Возвращает обрезку `w:h:x:y`, только если поля действительно заметные.
+fn detect_crop(path: &Path, duration: f32, (w, h): (f32, f32)) -> Option<String> {
+    let at = (duration * 0.3).min(5.0);
+    let out = Command::new("ffmpeg")
+        .args(["-nostdin", "-hide_banner", "-ss", &format!("{at:.2}"), "-i"])
+        .arg(path)
+        .args([
+            "-an",
+            "-frames:v",
+            "24",
+            "-vf",
+            "cropdetect=limit=24:round=2:reset=0",
+            "-f",
+            "null",
+            "-",
+        ])
+        .stdin(Stdio::null())
+        .output()
+        .ok()?;
+    let log = String::from_utf8_lossy(&out.stderr);
+    let crop = log
+        .rsplit("crop=")
+        .next()?
+        .split_whitespace()
+        .next()?
+        .to_string();
+    let nums: Vec<f32> = crop.split(':').filter_map(|v| v.parse().ok()).collect();
+    let [cw, ch, ..] = nums[..] else { return None };
+    // Меньше 3% по каждой стороне не трогаем: это не поля, а тёмный край кадра.
+    (cw > 16.0 && ch > 16.0 && (cw < w * 0.97 || ch < h * 0.97)).then_some(crop)
 }
 
 impl Scene for Video {
@@ -174,7 +220,7 @@ impl Scene for Video {
             }
         };
         if restart {
-            self.dec = Decoder::start(&self.path, ctx.t, size.0, size.1).ok();
+            self.dec = Decoder::start(&self.path, ctx.t, size.0, size.1, self.crop.as_deref()).ok();
         }
         if let Some(dec) = &mut self.dec {
             while dec.next_t <= ctx.t + 1e-3 || self.size != size {

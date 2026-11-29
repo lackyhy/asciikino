@@ -10,6 +10,7 @@ use crate::engine::glyphs::GlyphMode;
 mod common;
 pub mod eye;
 pub mod field;
+pub mod lilies;
 pub mod merger;
 pub mod panelka;
 pub mod roof;
@@ -131,6 +132,13 @@ pub const CATALOG: &[SceneEntry] = &[
         about: "Ночное поле цветов под Млечным Путём: цветы качаются на ветру, небо меняется, сияние, светлячки",
         preview: 14.0,
         make: || Box::new(field::Field),
+    },
+    SceneEntry {
+        id: "lilies",
+        title: "Хиганбана",
+        about: "Светящиеся паучьи лилии ночью: цветы раскрываются, качаются, ветер срывает лепестки",
+        preview: 8.0,
+        make: || Box::new(lilies::Lilies),
     },
 ];
 
