@@ -13,8 +13,11 @@ mod common;
 pub mod eye;
 pub mod field;
 pub mod fire;
+pub mod hole;
+pub mod jelly;
 pub mod lamp;
 pub mod lilies;
+pub mod matrix;
 pub mod merger;
 pub mod panelka;
 pub mod rain;
@@ -225,6 +228,27 @@ pub const CATALOG: &[SceneEntry] = &[
         about: "Звёзды кружат вокруг Полярной и оставляют дуги, внизу холм и светящаяся палатка",
         preview: 20.0,
         make: || Box::new(trails::Trails),
+    },
+    SceneEntry {
+        id: "hole",
+        title: "Чёрная дыра",
+        about: "Одна огромная чёрная дыра: линза искривляет звёзды, диск вращается, газ падает по спирали",
+        preview: 6.0,
+        make: || Box::new(hole::Hole),
+    },
+    SceneEntry {
+        id: "matrix",
+        title: "Цифровой дождь",
+        about: "Колонки символов из исходного кода падают дождём, и из них проступает надпись «Lcky»",
+        preview: 9.5,
+        make: || Box::new(matrix::Matrix::new()),
+    },
+    SceneEntry {
+        id: "jelly",
+        title: "Медузы",
+        about: "Светящиеся медузы всплывают в тёмной воде: купол пульсирует, щупальца колышутся",
+        preview: 6.0,
+        make: || Box::new(jelly::Jellyfish),
     },
 ];
 
