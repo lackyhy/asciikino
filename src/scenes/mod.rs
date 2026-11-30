@@ -7,6 +7,7 @@
 use crate::engine::frame::Frame;
 use crate::engine::glyphs::GlyphMode;
 
+pub mod aurora;
 pub mod cat;
 mod common;
 pub mod eye;
@@ -19,6 +20,7 @@ pub mod panelka;
 pub mod rain;
 pub mod roof;
 pub mod supernova;
+pub mod trails;
 pub mod train;
 pub mod tram;
 pub mod video;
@@ -209,6 +211,20 @@ pub const CATALOG: &[SceneEntry] = &[
         about: "Фасад панельки во весь экран: окна гаснут и загораются, телевизоры, люди, курильщик на балконе",
         preview: 6.0,
         make: || Box::new(windows::Windows),
+    },
+    SceneEntry {
+        id: "aurora",
+        title: "Сияние над озером",
+        about: "Северное сияние над горами и елями, всё отражается в тихом озере, падают звёзды",
+        preview: 6.0,
+        make: || Box::new(aurora::Aurora),
+    },
+    SceneEntry {
+        id: "trails",
+        title: "Звёздные следы",
+        about: "Звёзды кружат вокруг Полярной и оставляют дуги, внизу холм и светящаяся палатка",
+        preview: 20.0,
+        make: || Box::new(trails::Trails),
     },
 ];
 

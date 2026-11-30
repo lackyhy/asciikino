@@ -100,6 +100,9 @@ fn shade(px: &Px, p: &Params) -> Shade {
     let g = clamp01(y / GROUND);
     let mut c = mix(SKY_TOP, SKY_LOW, g) + starfield(px, p.t, 0.015) * ((1.0 - g) * 0.8);
 
+    // Символы для брёвен и камней в буквенном режиме.
+    let mut line: Option<(char, Rgb)> = None;
+
     // Свет от огня: пляшет вместе с пламенем.
     let (fx, fy) = (0.0, BASE - 0.1);
     let d = ((x - fx).powi(2) + ((y - fy) * 1.4).powi(2)).sqrt();
@@ -126,6 +129,7 @@ fn shade(px: &Px, p: &Params) -> Shade {
         let ring = (ex * ex + ey * ey).sqrt();
         if (0.85..1.15).contains(&ring) && fract((ey.atan2(ex) + 3.2) * 1.6) < 0.8 {
             c = STONE * (0.5 + 0.6 * glow) + FIRELIGHT * (0.2 * glow);
+            line = Some(('o', c * 1.3));
         }
     }
 
@@ -140,6 +144,16 @@ fn shade(px: &Px, p: &Params) -> Shade {
             let cracks = sstep(0.55, 0.8, noise(along * 30.0, p.t * 0.6 + a.0 * 9.0));
             let col = WOOD * (0.6 + 0.6 * glow) + heat(0.45 + 0.2 * p.pulse) * (cracks * 0.9);
             c = mix(c, col, k);
+            if k > 0.5 {
+                let glyph = if cracks > 0.5 {
+                    '#'
+                } else if (b.1 - a.1) * (b.0 - a.0) < 0.0 {
+                    '/'
+                } else {
+                    '\\'
+                };
+                line = Some((glyph, WOOD * 2.2 + heat(0.5) * cracks));
+            }
         }
     }
 
@@ -168,8 +182,31 @@ fn shade(px: &Px, p: &Params) -> Shade {
     c += heat(0.85) * (spark * 1.6);
 
     let mut s = Shade::color(c);
+    if let Some((g, ink)) = line.filter(|_| flame < 0.12) {
+        s.glyph = Some(g);
+        s.ink = Some(ink);
+    }
     if spark > 0.35 {
         s.glyph = Some(if spark > 0.7 { '*' } else { '.' });
+    } else if flame > 0.12 {
+        // В буквах огонь рисуется «огненными» символами: у основания плотные
+        // и светлые, к верху и краям редкие и красные. Символ в клетке
+        // меняется много раз в секунду, поэтому огонь мерцает.
+        let flick = hash2(
+            px.col as i32 * 7 + 1,
+            px.row as i32 * 13 + (p.t * 14.0) as i32,
+        );
+        let heat_k = clamp01(temp * 1.15 + (flick - 0.5) * 0.25);
+        let set: &[char] = match heat_k {
+            k if k > 0.7 => &['@', '#', '&', '8'],
+            k if k > 0.5 => &['%', '#', '$', 'W'],
+            k if k > 0.32 => &['*', 'x', '%', 'v'],
+            k if k > 0.18 => &['^', '(', ')', '/'],
+            _ => &['\'', '^', ',', '`'],
+        };
+        s.glyph = Some(set[(flick * set.len() as f32) as usize % set.len()]);
+        // Цвет символа: от тёмно-красного на краях до жёлто-белого в ядре.
+        s.ink = Some(heat(0.25 + 0.75 * heat_k) * (0.8 + 0.4 * flame.min(1.0)));
     }
     s
 }
