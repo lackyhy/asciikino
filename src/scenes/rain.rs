@@ -162,7 +162,7 @@ fn shade(px: &Px, p: &Params) -> Shade {
             glyph = Some('o');
         } else if y < dy && y > dy - 0.35 && dx.abs() < 0.0035 {
             let fade = 1.0 - (dy - y) / 0.35;
-            c = c + Rgb::hex(140, 150, 190) * (0.25 * fade);
+            c += Rgb::hex(140, 150, 190) * (0.25 * fade);
             glyph = Some('|');
         }
     }

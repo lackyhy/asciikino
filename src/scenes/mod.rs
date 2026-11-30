@@ -20,7 +20,9 @@ pub mod rain;
 pub mod roof;
 pub mod supernova;
 pub mod train;
+pub mod tram;
 pub mod video;
+pub mod windows;
 
 /// Всё, что сцена знает о текущем моменте.
 #[derive(Clone, Copy, Debug)]
@@ -193,6 +195,20 @@ pub const CATALOG: &[SceneEntry] = &[
         about: "Ночной двор через мокрое стекло: капли сползают, огни машин размыты, иногда молния",
         preview: 12.0,
         make: || Box::new(rain::Rain),
+    },
+    SceneEntry {
+        id: "tram",
+        title: "Последний трамвай",
+        about: "Зимняя ночь, пустая остановка, снег; трамвай подъезжает, открывает двери и уезжает",
+        preview: 3.0,
+        make: || Box::new(tram::Tram),
+    },
+    SceneEntry {
+        id: "windows",
+        title: "Окна",
+        about: "Фасад панельки во весь экран: окна гаснут и загораются, телевизоры, люди, курильщик на балконе",
+        preview: 6.0,
+        make: || Box::new(windows::Windows),
     },
 ];
 
