@@ -524,9 +524,26 @@ impl Menu {
         } else {
             1
         };
-        for (i, item) in self.items.iter().enumerate() {
-            let iy = y + 1 + i * gap;
-            if iy >= footer {
+        // Прокрутка: если все пункты не влезают, показываем окно вокруг выбранного,
+        // а сверху и снизу стрелки, что есть ещё.
+        let room = footer.saturating_sub(y + 1).max(1);
+        let visible = (room / gap).max(1);
+        let first = if self.items.len() <= visible {
+            0
+        } else {
+            self.selected
+                .saturating_sub(visible / 2)
+                .min(self.items.len() - visible)
+        };
+        if first > 0 {
+            s.text(4, y, "▲ ещё", DIM, false);
+        }
+        if first + visible < self.items.len() {
+            s.text(4, footer - 1, "▼ ещё", DIM, false);
+        }
+        for (i, item) in self.items.iter().enumerate().skip(first).take(visible) {
+            let iy = y + 1 + (i - first) * gap;
+            if iy >= footer - usize::from(first + visible < self.items.len()) {
                 break;
             }
             let sel = i == self.selected;
