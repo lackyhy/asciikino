@@ -69,3 +69,28 @@ pub fn stroke(x: f32, y: f32, a: (f32, f32), b: (f32, f32), w: f32) -> f32 {
     let d = ((px - bx * h).powi(2) + (py - by * h).powi(2)).sqrt();
     1.0 - sstep(w * 0.6, w, d)
 }
+
+/// Стандартное интро и финал сцены длиной `dur`: камера вылетает из букв
+/// в первые 1.7 с и влетает обратно в последние 1.7 с.
+pub fn intro_zoom(t: f32, dur: f32) -> f32 {
+    18.0_f32.powf((1.0 - sstep(0.15, 1.7, t)) + sstep(dur - 1.7, dur, t))
+}
+
+/// Стандартная подпись: «из букв» / своя подпись / «в буквы», с `-r` своя бесконечная.
+pub fn intro_caption(
+    t: f32,
+    dur: f32,
+    endless: bool,
+    main: &'static str,
+    endless_text: &'static str,
+) -> &'static str {
+    if endless {
+        endless_text
+    } else if t < 1.7 {
+        "из букв"
+    } else if t > dur - 1.7 {
+        "в буквы"
+    } else {
+        main
+    }
+}

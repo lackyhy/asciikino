@@ -32,16 +32,16 @@ const WAVE: Rgb = Rgb::hex(110, 80, 190);
 
 /// Дыра в кадре: центр, радиус тени и насколько ярок её диск.
 #[derive(Clone, Copy)]
-struct Hole {
-    x: f32,
-    y: f32,
-    r: f32,
+pub(super) struct Hole {
+    pub(super) x: f32,
+    pub(super) y: f32,
+    pub(super) r: f32,
     /// 0..1: яркость аккреционного диска (к слиянию гаснет, остаётся кольцо).
-    disk: f32,
+    pub(super) disk: f32,
     /// Наклон диска к лучу зрения: множитель по вертикали.
-    tilt: f32,
+    pub(super) tilt: f32,
     /// Поворот текстуры диска (вращение газа).
-    spin: f32,
+    pub(super) spin: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -306,7 +306,7 @@ fn jet(x: f32, y: f32, p: &Params) -> Rgb {
 
 /// Чёрная дыра: тень, фотонное кольцо, наклонный аккреционный диск и его
 /// линзированное изображение, которое «обнимает» тень сверху и снизу.
-fn black_hole(c: Rgb, x: f32, y: f32, h: &Hole, t: f32) -> Rgb {
+pub(super) fn black_hole(c: Rgb, x: f32, y: f32, h: &Hole, t: f32) -> Rgb {
     let (dx, dy) = (x - h.x, y - h.y);
     let d = (dx * dx + dy * dy).sqrt();
     if d > h.r * 5.5 {

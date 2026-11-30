@@ -584,7 +584,7 @@ impl Menu {
         } else {
             let keys = format!(
                 "↑↓ выбор · 1–{} сразу · Enter смотреть · h превью HD · q выход · в сцене q назад",
-                self.items.len()
+                self.items.len().min(9)
             );
             s.text(1, footer, &keys, DIM, false);
         }

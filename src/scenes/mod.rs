@@ -11,10 +11,12 @@ pub mod cat;
 mod common;
 pub mod eye;
 pub mod field;
+pub mod fire;
 pub mod lamp;
 pub mod lilies;
 pub mod merger;
 pub mod panelka;
+pub mod rain;
 pub mod roof;
 pub mod supernova;
 pub mod train;
@@ -177,6 +179,20 @@ pub const CATALOG: &[SceneEntry] = &[
         about: "Котик сидит на перилах под луной и виляет хвостом, вокруг панельки с огнями в окнах",
         preview: 5.0,
         make: || Box::new(cat::Cat),
+    },
+    SceneEntry {
+        id: "fire",
+        title: "Костёр",
+        about: "Ночной костёр в лесу: языки пламени из символов, искры летят вверх, тлеют брёвна",
+        preview: 4.0,
+        make: || Box::new(fire::Fire),
+    },
+    SceneEntry {
+        id: "rain",
+        title: "Окно в дождь",
+        about: "Ночной двор через мокрое стекло: капли сползают, огни машин размыты, иногда молния",
+        preview: 12.0,
+        make: || Box::new(rain::Rain),
     },
 ];
 
