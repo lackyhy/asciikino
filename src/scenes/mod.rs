@@ -7,6 +7,7 @@
 use crate::engine::frame::Frame;
 use crate::engine::glyphs::GlyphMode;
 
+pub mod cat;
 mod common;
 pub mod eye;
 pub mod field;
@@ -169,6 +170,13 @@ pub const CATALOG: &[SceneEntry] = &[
         about: "Фонарь ночью в морозном тумане: снег вспыхивает, пролетая через свет, ветки, провод и блик объектива",
         preview: 18.0,
         make: || Box::new(lamp::Lamp),
+    },
+    SceneEntry {
+        id: "cat",
+        title: "Котик",
+        about: "Котик сидит на перилах под луной и виляет хвостом, вокруг панельки с огнями в окнах",
+        preview: 5.0,
+        make: || Box::new(cat::Cat),
     },
 ];
 
