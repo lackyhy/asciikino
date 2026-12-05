@@ -8,6 +8,7 @@ use crate::engine::frame::Frame;
 use crate::engine::glyphs::GlyphMode;
 
 pub mod aurora;
+pub mod birth;
 pub mod candle;
 pub mod cat;
 mod common;
@@ -23,6 +24,7 @@ pub mod merger;
 pub mod panelka;
 pub mod rain;
 pub mod roof;
+pub mod sakura;
 pub mod supernova;
 pub mod trails;
 pub mod train;
@@ -257,6 +259,20 @@ pub const CATALOG: &[SceneEntry] = &[
         about: "Спичка зажигает свечу, свеча горит, падает, и огонь растекается по полу",
         preview: 5.0,
         make: || Box::new(candle::Candle),
+    },
+    SceneEntry {
+        id: "sakura",
+        title: "Сакура",
+        about: "Из искр вырастает сакура, цветёт, облетает, желтеет и рассыпается обратно в искры",
+        preview: 10.0,
+        make: || Box::new(sakura::Sakura),
+    },
+    SceneEntry {
+        id: "birth",
+        title: "Рождение чёрной дыры",
+        about: "Звезда вспыхивает и коллапсирует, рождается чёрная дыра: диск, линза и джет, потом камера ныряет за горизонт",
+        preview: 9.0,
+        make: || Box::new(birth::Birth),
     },
 ];
 
