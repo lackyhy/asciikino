@@ -8,6 +8,7 @@ use crate::engine::frame::Frame;
 use crate::engine::glyphs::GlyphMode;
 
 pub mod aurora;
+pub mod candle;
 pub mod cat;
 mod common;
 pub mod eye;
@@ -249,6 +250,13 @@ pub const CATALOG: &[SceneEntry] = &[
         about: "Светящиеся медузы всплывают в тёмной воде: купол пульсирует, щупальца колышутся",
         preview: 6.0,
         make: || Box::new(jelly::Jellyfish),
+    },
+    SceneEntry {
+        id: "candle",
+        title: "Свеча",
+        about: "Спичка зажигает свечу, свеча горит, падает, и огонь растекается по полу",
+        preview: 5.0,
+        make: || Box::new(candle::Candle),
     },
 ];
 
