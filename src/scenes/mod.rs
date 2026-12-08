@@ -9,6 +9,7 @@ use crate::engine::glyphs::GlyphMode;
 
 pub mod aurora;
 pub mod birth;
+pub mod blue_eye;
 pub mod candle;
 pub mod cat;
 mod common;
@@ -30,6 +31,7 @@ pub mod trails;
 pub mod train;
 pub mod tram;
 pub mod video;
+pub mod waterfall;
 pub mod windows;
 
 /// Всё, что сцена знает о текущем моменте.
@@ -273,6 +275,20 @@ pub const CATALOG: &[SceneEntry] = &[
         about: "Звезда вспыхивает и коллапсирует, рождается чёрная дыра: диск, линза и джет, потом камера ныряет за горизонт",
         preview: 9.0,
         make: || Box::new(birth::Birth),
+    },
+    SceneEntry {
+        id: "blue",
+        title: "Голубой глаз",
+        about: "Огромный голубой глаз среди цифрового мусора: оглядывается, моргает, картинку рвут глитчи",
+        preview: 2.0,
+        make: || Box::new(blue_eye::BlueEye),
+    },
+    SceneEntry {
+        id: "waterfall",
+        title: "Водопад",
+        about: "Пиксельный водопад между утёсами: зима, зимняя ночь, весна с сакурой и весенняя ночь со светлячками",
+        preview: 12.0,
+        make: || Box::new(waterfall::Waterfall),
     },
 ];
 
